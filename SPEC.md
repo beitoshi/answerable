@@ -20,9 +20,12 @@ v1 focuses on people who already draft in Markdown, editors, repositories, or co
 | User | Writes with AI | What goes wrong today | What they need |
 | --- | --- | --- | --- |
 | Developers & technical builders | PR descriptions, ADRs, RFCs, READMEs, technical docs, commit messages | Padded, vague prose; PR text that doesn't match the diff or invents benchmarks | A gate in the repo or agent loop that catches unsupported claims against real code context |
+| Security engineers & pentesters | Pentest findings, audit reports, security advisories | Wholesale AI pastes ramble with textbook OWASP/compliance filler that overwhelms readers, while unverified severity or impact claims slip into client Word reports | A local-first Paste-to-Report pass that cuts bloat and verifies every exploit path, severity, and remediation before pasting into Word |
 | AI-native technical professionals | Memos, proposals, design docs, executive summaries in Markdown/editors | Generic tone; claims they can't back up when a client, peer, or manager asks | Confidence that every claim is theirs, grounded, and defensible |
 
-**The ground-truth advantage:** For developers, Answerable can compare draft prose against `--diff` or repository context. When a PR description claims "40% faster queries" or "eliminates retries across all services," the engine checks the diff and asks surgical, grounded questions instead of generic prose prompts.
+**The ground-truth & paste-to-report advantages:**
+- **For developers:** Answerable compares draft prose against `--diff` or repository context to ask surgical, grounded questions instead of generic prose prompts.
+- **For pentesters & report authors:** Answerable supports a local **Paste-to-Report** workflow (copy raw AI output, cut textbook rambling and bloat, defend every claim locally so confidential client data never leaves the machine, and copy clean prose straight into Word or Docs).
 
 **Out of scope for v1:**
 - Non-technical office-suite professionals (Google Docs, Microsoft Word, Gmail): deferred to v2.
@@ -35,9 +38,9 @@ Every draft goes through a two-stage **flag, defend, ship** loop: quick tone cle
 
 ```mermaid
 flowchart TD
-    A["1. Parse & Scope (ignore code, URLs, quotes; load --diff)"] --> B["2. Stage A: Tell Scan (Vale ai-tells, offline)"]
-    B --> B1{"Tells found?"}
-    B1 -- "Yes" --> B2["Quick tone cleanup"]
+    A["1. Parse & Scope (ignore code, URLs, quotes; load --diff)"] --> B["2. Stage A: Tell & Bloat Scan (Vale ai-tells + rambling)"]
+    B --> B1{"Tells or bloat found?"}
+    B1 -- "Yes" --> B2["Quick tone & bloat cleanup"]
     B2 --> C
     B1 -- "No" --> C["3. Stage B: Claim Extraction & Triage (cap 3-5; reuse cached receipts)"]
     C --> D["4. Natural Defend Prompts (plain reply or picker)"]
@@ -58,14 +61,14 @@ flowchart TD
 ### Step-by-step flow
 
 1. **Parse & Scope.** Strip non-prose regions (fenced code blocks, inline code, URLs, YAML frontmatter, and blockquotes attributed to someone else) so they never trigger false positives. Optionally ingest `--diff` or repo context for ground-truth checking.
-2. **Stage A: Tell Scan.** Run Vale's `ai-tells` rules deterministically offline (target: under 200ms). Flag AI phrasing with rule names and suggested fixes, and offer a quick tone cleanup before moving to claims.
+2. **Stage A: Tell & Bloat Scan.** Run Vale's `ai-tells` rules deterministically offline (target: under 200ms) and flag textbook rambling or boilerplate padding (generic definitions of standard concepts, repeated points, and filler recommendations that overwhelm readers). Offer a quick tone and bloat cleanup before moving to claims.
 3. **Stage B: Claim Extraction & Triage.** Extract factual claims, numbers/metrics, strong recommendations, and causal or comparative assertions. Rank by stakes and cap at 3–5 questions per run by default. Reuse local content-hashed receipts so unchanged, already-defended claims stay green across edit iterations.
 4. **Stage B: Natural Defend Prompts.** For each triaged claim, ask one human-only question. Writers reply in plain English (or click a suggested option / single-key shortcut), never typing internal mode labels. The engine silently infers one of four internal accounting states:
    - **Weave into draft:** Apply a minimal patch using *only* the writer's own words.
    - **Record source or context:** Mark the claim defended without cluttering the prose (e.g., audience or internal rationale).
    - **Cut or soften:** Delete the overclaim or qualify its scope directly in the draft.
    - **Waive with reason:** Log a one-line override for intentional caveats or false positives so accountability stays visible.
-5. **Grounded Specifics (Voice Injection).** Profile-aware check (`pr`, `adr`, `doc`, `memo`, `email`) ensuring the draft contains at least one detail the AI could not invent: a real metric source, a rejected alternative, a real constraint, a concrete example, or a decision rationale.
+5. **Grounded Specifics (Voice Injection).** Profile-aware check (`pr`, `adr`, `doc`, `finding`, `memo`, `email`) ensuring the draft contains at least one detail the AI could not invent: a real metric source, a rejected alternative, a real constraint, a concrete example, or a decision rationale.
 6. **Ship Gate.** Emit a pass/fail verdict and summary report (tells left, claims defended/revised/waived/unsupported) plus a local content-hashed defense receipt. A failed gate sends the writer back to edit, and re-runs only re-evaluate modified claims or paragraphs.
 
 ## Worked example
@@ -105,7 +108,7 @@ Answerable Ship Gate: PASS (profile: pr)
 
 The MVP ships five features. The first is borrowed; the other four are what make Answerable different.
 
-1. **Tell scan.** Flags AI tells with rule names and suggested fixes by reusing Vale's `ai-tells` ruleset. Ignores code blocks, inline code, URLs, frontmatter, and blockquotes.
+1. **Tell & bloat scan.** Flags AI tells with rule names and suggested fixes by reusing Vale's `ai-tells` ruleset, plus textbook rambling and boilerplate padding (generic definitions, repeated points, and filler recommendations). Ignores code blocks, inline code, URLs, frontmatter, and blockquotes.
 2. **Claim extraction & triage.** Pulls out factual claims, numbers, strong recommendations, and causal/comparative assertions, then ranks by stakes:
    - Unattributed numbers or metrics (highest priority)
    - Strong recommendations or architectural tradeoffs
@@ -113,9 +116,10 @@ The MVP ships five features. The first is borrowed; the other four are what make
    - General assertions
    - Modes: `--quick` (top 2 claims), default (3–5 claims), `--strict` (all extracted claims).
 3. **Natural defend prompts with inferred resolutions.** Asks one human-only question per triaged claim via plain-English replies / interactive pickers (Agent Skill), direct `>` free-text prompts + single-key shortcuts like `[c] cut` / `[k] keep with reason` (CLI), or inline quick-fix buttons (VS Code). Silently records one of four internal outcomes (weave, record source/context, cut/soften, or waive with reason) and uses content-hashed claim caching so unchanged claims are not re-asked on subsequent runs.
-4. **Grounded specifics (voice injection).** Uses document profiles (`pr`, `adr`, `doc`, `memo`, `email`) so requirements fit the artifact:
+4. **Grounded specifics (voice injection).** Uses document profiles (`pr`, `adr`, `doc`, `finding`, `memo`, `email`) so requirements fit the artifact:
    - `pr`: concrete diff scope, test/benchmark evidence, or deployment caveat.
    - `adr`: rejected alternative or explicit tradeoff/constraint.
+   - `finding`: exact verified asset/endpoint/parameter, observed reproduction/PoC evidence (not theoretical impact), client-grounded severity/CVSS justification, and remediation tailored to the client's actual stack.
    - `doc` / `memo` / `email`: real example, named constraint, or clear owner stance.
 5. **Ship gate & receipts.** Produces a pass/fail verdict with counts (tells left, claims defended/revised/waived/unsupported). Exits non-zero in CI if tells remain, claims are unresolved, or no valid defense receipt matches the draft hash; in agent loops, blocks marking the task done.
 
@@ -140,7 +144,7 @@ One core engine, three surfaces rolled out in stages so the core behavior is pro
 | Surface | Rollout | How it runs | Where the defend step happens | Fits |
 | --- | --- | --- | --- | --- |
 | **Agent Skill** (`SKILL.md`) | Phase 1 (Validation) & Phase 2 (CLI-backed) | Runs inside Claude Code, Cursor, or similar coding agents; pairs with CLI in Phase 2 | Two-stage flow: quick tone fix, then interactive pickers or natural-reply prompts before marking a draft done | Anyone drafting docs, PRs, or memos with an agent |
-| **CLI** (`answerable check`) | Phase 2 (MVP) | `answerable check draft.md` locally; non-interactive receipt + tell check in pre-commit or CI | Direct `>` free-text prompt + single-key shortcuts (`[c] cut`, `[k] keep with reason`) locally; CI fails on unresolved tells or missing/stale defense receipts | Developers: PRs, ADRs, READMEs, technical docs |
+| **CLI & Local Workbench** (`answerable check` / `paste` / `ui`) | Phase 2 (MVP) | `answerable check draft.md` locally or in CI; `answerable paste --profile finding` for clipboard-to-Word; optional `answerable ui` local web workbench (`localhost`, 100% local) | Direct `>` free-text prompt + single-key shortcuts (`[c] cut`, `[k] keep with reason`) locally, or click-to-trim cards in `ui` with rich-text Copy for Word; CI fails on unresolved tells or missing/stale defense receipts | Developers (PRs, ADRs, docs) and pentesters (clipboard/Word findings) |
 | **VS Code Extension** | Phase 3 | Language-server diagnostics on Markdown and plain text over the CLI's JSON output | Inline: hover a flagged claim, answer or click quick-fix actions in a side panel | Developers and technical writers who draft in an editor |
 
 The Agent Skill is the most distinctive surface. Rewrite skills like `humanizer` let the agent fix the text alone. Answerable intentionally hands judgment and accountability back to the human.
