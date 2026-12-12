@@ -14,7 +14,7 @@ Answerable runs on an AI-assisted draft before you ship it. It checks for recogn
 
 - **Product Spec:** [SPEC.md](SPEC.md)
 - **Phase 1 Agent Skill Prototype:** [skills/answerable/SKILL.md](skills/answerable/SKILL.md)
-- **Example Walkthrough:** [examples/pr-walkthrough.md](examples/pr-walkthrough.md)
+- **Example Walkthroughs:** [PR diff audit](examples/pr-walkthrough.md) · [Pentest finding (Word report)](examples/finding-walkthrough.md)
 
 ---
 
