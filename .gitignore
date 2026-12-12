@@ -1,0 +1,11 @@
+# OS and editor artifacts
+.DS_Store
+*.swp
+*.swo
+*~
+
+# Answerable raw session logs (may contain sensitive internal context - never commit)
+.answerable/sessions/
+
+# Answerable local defense receipts (remove this line to commit receipts for CI gating)
+.answerable/receipts.json
