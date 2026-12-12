@@ -31,17 +31,20 @@ v1 focuses on people who already draft in Markdown, editors, repositories, or co
 
 ## Core flow
 
-Every draft goes through **flag, defend, ship**. Nothing ships until the writer has accounted for each triaged claim in their own words.
+Every draft goes through a two-stage **flag, defend, ship** loop: quick tone cleanup first (so mechanical tells don't clutter the conversation), then focused claim defense. Nothing ships until the writer has accounted for each triaged claim in their own words.
 
 ```mermaid
 flowchart TD
-    A["1. Parse & Scope (ignore code, URLs, quotes; load --diff)"] --> B["2. Tell Scan (Vale ai-tells, offline)"]
-    B --> C["3. Claim Extraction & Triage (cap 3-5; reuse cached receipts)"]
-    C --> D["4. Defend Prompts (human answers in own words)"]
-    D --> D1["Weave into draft"]
-    D --> D2["Record source or context"]
-    D --> D3["Cut or soften claim"]
-    D --> D4["Waive with logged reason"]
+    A["1. Parse & Scope (ignore code, URLs, quotes; load --diff)"] --> B["2. Stage A: Tell Scan (Vale ai-tells, offline)"]
+    B --> B1{"Tells found?"}
+    B1 -- "Yes" --> B2["Quick tone cleanup"]
+    B2 --> C
+    B1 -- "No" --> C["3. Stage B: Claim Extraction & Triage (cap 3-5; reuse cached receipts)"]
+    C --> D["4. Natural Defend Prompts (plain reply or picker)"]
+    D --> D1["Inferred: Weave into draft"]
+    D --> D2["Inferred: Record source or context"]
+    D --> D3["Inferred: Cut or soften claim"]
+    D --> D4["Inferred: Waive with reason"]
     D1 --> E["5. Grounded Specifics (profile-aware voice check)"]
     D2 --> E
     D3 --> E
@@ -55,9 +58,9 @@ flowchart TD
 ### Step-by-step flow
 
 1. **Parse & Scope.** Strip non-prose regions—fenced code blocks, inline code, URLs, YAML frontmatter, and blockquotes (attributed to someone else)—so they never trigger false positives. Optionally ingest `--diff` or repo context for ground-truth checking.
-2. **Tell Scan.** Run Vale's `ai-tells` rules deterministically offline (target: under 200ms). Flag AI phrasing with rule names and suggested fixes.
-3. **Claim Extraction & Triage.** Extract factual claims, numbers/metrics, strong recommendations, and causal or comparative assertions. Rank by stakes and cap at 3–5 questions per run by default. Reuse local content-hashed receipts so unchanged, already-defended claims stay green across edit iterations.
-4. **Defend Prompts.** For each triaged claim, ask one human-only question. Each prompt ends in one of four explicit resolutions:
+2. **Stage A: Tell Scan.** Run Vale's `ai-tells` rules deterministically offline (target: under 200ms). Flag AI phrasing with rule names and suggested fixes, and offer a quick tone cleanup before moving to claims.
+3. **Stage B: Claim Extraction & Triage.** Extract factual claims, numbers/metrics, strong recommendations, and causal or comparative assertions. Rank by stakes and cap at 3–5 questions per run by default. Reuse local content-hashed receipts so unchanged, already-defended claims stay green across edit iterations.
+4. **Stage B: Natural Defend Prompts.** For each triaged claim, ask one human-only question. Writers reply in plain English (or click a suggested option / single-key shortcut), never typing internal mode labels. The engine silently infers one of four internal accounting states:
    - **Weave into draft:** Apply a minimal patch using *only* the writer's own words.
    - **Record source or context:** Mark the claim defended without cluttering the prose (e.g., audience or internal rationale).
    - **Cut or soften:** Delete the overclaim or qualify its scope directly in the draft.
@@ -80,11 +83,11 @@ Consider an AI-drafted PR description checked with `answerable check pr.md --pro
 - **Claim 1:** *"reduces p95 latency by 40%"* — Diff contains no benchmark or load test.
   - **Prompt:** *"Where does the 40% p95 latency figure come from?"*
   - **Writer answer:** *"Oops, AI made that up. Local load test on staging showed p95 dropped from 420ms to 310ms under 500 rps."*
-  - **Resolution:** **Weave into draft** (replaces "40%" with *"from 420ms to 310ms in a 500 rps staging load test"*).
+  - **Resolution (inferred: weave into draft):** Replaces "40%" with *"from 420ms to 310ms in a 500 rps staging load test"*.
 - **Claim 2:** *"eliminates retry storms across all services"* — Diff only touches `billing-worker`.
   - **Prompt:** *"The diff only modifies `billing-worker`. Why does this apply across all services?"*
   - **Writer answer:** *"It doesn't—only billing-worker uses this retry helper right now."*
-  - **Resolution:** **Cut or soften** (updates text to *"caps retry bursts in `billing-worker`"*).
+  - **Resolution (inferred: cut/soften):** Updates text to *"caps retry bursts in `billing-worker`"*.
 
 **3. Grounded Specifics (`pr` profile):**
 - Satisfied by the staging load-test numbers (`420ms` to `310ms` at `500 rps`) and the explicit scope (`billing-worker`).
@@ -109,7 +112,7 @@ The MVP ships five features. The first is borrowed; the other four are what make
    - Causal or comparative claims (especially when mismatched with `--diff`)
    - General assertions
    - Modes: `--quick` (top 2 claims), default (3–5 claims), `--strict` (all extracted claims).
-3. **Defend prompts with explicit resolutions.** Asks one human-only question per triaged claim and records one of four outcomes (weave, record source/context, cut/soften, or waive with reason). Uses content-hashed claim caching so unchanged claims are not re-asked on subsequent runs.
+3. **Natural defend prompts with inferred resolutions.** Asks one human-only question per triaged claim via plain-English replies / interactive pickers (Agent Skill), direct `>` free-text prompts + single-key shortcuts like `[c] cut` / `[k] keep with reason` (CLI), or inline quick-fix buttons (VS Code). Silently records one of four internal outcomes (weave, record source/context, cut/soften, or waive with reason) and uses content-hashed claim caching so unchanged claims are not re-asked on subsequent runs.
 4. **Grounded specifics (voice injection).** Uses document profiles (`pr`, `adr`, `doc`, `memo`, `email`) so requirements fit the artifact:
    - `pr`: concrete diff scope, test/benchmark evidence, or deployment caveat.
    - `adr`: rejected alternative or explicit tradeoff/constraint.
@@ -136,9 +139,9 @@ One core engine, three surfaces rolled out in stages so the core behavior is pro
 
 | Surface | Rollout | How it runs | Where the defend step happens | Fits |
 | --- | --- | --- | --- | --- |
-| **Agent Skill** (`SKILL.md`) | Phase 1 (Validation) & Phase 2 (CLI-backed) | Runs inside Claude Code, Cursor, or similar coding agents; pairs with CLI in Phase 2 | The agent must pause and ask the human the defend questions before marking a draft done | Anyone drafting docs, PRs, or memos with an agent |
-| **CLI** (`answerable check`) | Phase 2 (MVP) | `answerable check draft.md` locally; non-interactive receipt + tell check in pre-commit or CI | Interactive prompts in the terminal locally; CI fails on unresolved tells or missing/stale defense receipts | Developers: PRs, ADRs, READMEs, technical docs |
-| **VS Code Extension** | Phase 3 | Language-server diagnostics on Markdown and plain text over the CLI's JSON output | Inline: hover a flagged claim, answer or resolve in a side panel | Developers and technical writers who draft in an editor |
+| **Agent Skill** (`SKILL.md`) | Phase 1 (Validation) & Phase 2 (CLI-backed) | Runs inside Claude Code, Cursor, or similar coding agents; pairs with CLI in Phase 2 | Two-stage flow: quick tone fix, then interactive pickers or natural-reply prompts before marking a draft done | Anyone drafting docs, PRs, or memos with an agent |
+| **CLI** (`answerable check`) | Phase 2 (MVP) | `answerable check draft.md` locally; non-interactive receipt + tell check in pre-commit or CI | Direct `>` free-text prompt + single-key shortcuts (`[c] cut`, `[k] keep with reason`) locally; CI fails on unresolved tells or missing/stale defense receipts | Developers: PRs, ADRs, READMEs, technical docs |
+| **VS Code Extension** | Phase 3 | Language-server diagnostics on Markdown and plain text over the CLI's JSON output | Inline: hover a flagged claim, answer or click quick-fix actions in a side panel | Developers and technical writers who draft in an editor |
 
 The Agent Skill is the most distinctive surface. Rewrite skills like `humanizer` let the agent fix the text alone. Answerable intentionally hands judgment and accountability back to the human.
 
