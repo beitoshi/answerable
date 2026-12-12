@@ -1,3 +1,9 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/banner-dark.jpg">
+  <source media="(prefers-color-scheme: light)" srcset="assets/banner-light.jpg">
+  <img alt="Answerable: Won't let you ship text you can't defend." src="assets/banner-light.jpg" width="100%">
+</picture>
+
 # Answerable
 
 **The writing coach that won't let you ship text you can't defend.**
