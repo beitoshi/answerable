@@ -1,0 +1,107 @@
+export type Profile = 'pr' | 'adr' | 'doc' | 'finding' | 'memo' | 'email';
+
+export type Mode = 'quick' | 'default' | 'strict';
+
+export type ResolutionType = 'woven' | 'recorded' | 'softened' | 'waived';
+
+export type LlmProvider = 'ollama' | 'openai' | 'anthropic' | 'gemini' | 'none';
+
+export interface LlmConfig {
+  provider: LlmProvider;
+  model?: string;
+  apiKey?: string;
+  baseUrl?: string;
+  timeoutMs?: number;
+}
+
+export interface TellMatch {
+  rule: string;
+  category: 'vocabulary' | 'formula' | 'filler' | 'structure';
+  match: string;
+  message: string;
+  line: number;
+  column: number;
+  offset: number;
+  length: number;
+}
+
+export interface BloatMatch {
+  rule: string;
+  match: string;
+  sentence: string;
+  message: string;
+  line: number;
+  column: number;
+  offset: number;
+  length: number;
+}
+
+export interface Claim {
+  id: string;
+  text: string;
+  category: 'metric' | 'scope' | 'causal' | 'remediation' | 'assertion';
+  priority: number;
+  question: string;
+  suggestions: string[];
+  line: number;
+  diffMismatch?: boolean;
+  cachedResolution?: ClaimResolution;
+}
+
+export interface ClaimResolution {
+  claimId: string;
+  claimText: string;
+  resolution: ResolutionType;
+  answer: string;
+  reason?: string;
+  updatedText?: string;
+}
+
+export interface DefenseReceipt {
+  draftHash: string;
+  profile: Profile;
+  ruleVersion: string;
+  timestamp: string;
+  claims: Record<string, {
+    resolution: ResolutionType;
+    timestamp: string;
+  }>;
+}
+
+export interface ShipGateReport {
+  passed: boolean;
+  profile: Profile;
+  tellsRemaining: number;
+  tellsFixed: number;
+  bloatRemaining: number;
+  bloatFixed: number;
+  claimsTriaged: number;
+  counts: {
+    woven: number;
+    recorded: number;
+    softened: number;
+    waived: number;
+    unsupported: number;
+  };
+  groundedSpecifics: {
+    passed: boolean;
+    detail: string;
+  };
+  receiptHash?: string;
+}
+
+export interface AnalysisResult {
+  profile: Profile;
+  mode: Mode;
+  draftHash: string;
+  wordCount: number;
+  bloatWordCount: number;
+  bloatPercent: number;
+  tells: TellMatch[];
+  bloat: BloatMatch[];
+  claims: Claim[];
+  groundedSpecifics: {
+    passed: boolean;
+    detail: string;
+  };
+}

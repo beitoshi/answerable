@@ -1,0 +1,14 @@
+extends: existence
+message: "Textbook rambling or boilerplate filler '%s'; replace with client-specific details."
+ignorecase: true
+level: warning
+tokens:
+  - "listed in the owasp top 10"
+  - "is a critical [^.!?\n]{1,40} vulnerability [^.!?\n]{0,60} that occurs when"
+  - "defense-in-depth security posture"
+  - "security awareness training"
+  - "quarterly penetration tests"
+  - "regulatory fines under gdpr"
+  - "severe reputational damage"
+  - "catastrophic data breaches"
+  - "safeguarding sensitive customer data"

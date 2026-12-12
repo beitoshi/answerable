@@ -1,0 +1,9 @@
+extends: existence
+message: "Avoid contrastive AI formula '%s'; state the concrete change directly."
+ignorecase: true
+level: warning
+tokens:
+  - "it's not just [^.!?\n]{1,60}, it's"
+  - "not just [^.!?\n]{1,60} but (?:also )?a"
+  - "not only [^.!?\n]{1,60}, but also"
+  - "more than just [^.!?\n]{1,40}"

@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { hashText, maskNonProse, offsetToLineCol, computeLineStarts } from '../src/parser.ts';
+
+test('maskNonProse hides frontmatter, code blocks, inline code, URLs, and blockquotes while preserving offsets', () => {
+  const input = [
+    '---',
+    'title: delve',
+    '---',
+    'Normal line with `delve` and https://example.com/delve/test.',
+    '```ts',
+    'const delve = "robust";',
+    '```',
+    '> Quoted delve text from someone else.',
+    'Final delve line.',
+  ].join('\n');
+
+  const doc = maskNonProse(input);
+  assert.equal(doc.masked.length, input.length);
+  assert.equal(doc.masked.includes('robust'), false);
+  assert.equal(doc.masked.includes('Quoted'), false);
+  assert.equal(doc.masked.includes('https://'), false);
+  assert.equal(doc.masked.includes('Final delve line.'), true);
+
+  const idx = doc.masked.indexOf('Final delve line.');
+  const pos = offsetToLineCol(computeLineStarts(input), idx);
+  assert.equal(pos.line, 9);
+  assert.equal(pos.column, 1);
+});
+
+test('hashText normalizes whitespace consistently', () => {
+  assert.equal(hashText('hello   world\n'), hashText('  hello world '));
+});

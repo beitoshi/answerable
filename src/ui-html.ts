@@ -1,0 +1,448 @@
+export function renderWorkbenchHtml(): string {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Answerable — Local Paste-to-Word Workbench</title>
+  <link rel="icon" type="image/jpeg" href="/assets/icon.jpg">
+  <style>
+    :root {
+      --bg: #F8F9FA;
+      --surface: #FFFFFF;
+      --surface-alt: #F1F3F4;
+      --border: #DADCE0;
+      --text: #202124;
+      --muted: #5F6368;
+      --amber: #F59E0B;
+      --amber-bg: #FEF7E0;
+      --cobalt: #2563EB;
+      --cobalt-bg: #E8F0FE;
+      --emerald: #10B981;
+      --emerald-bg: #E6F4EA;
+      --danger: #D93025;
+      --danger-bg: #FCE8E6;
+      --shadow: 0 1px 3px rgba(60, 64, 67, 0.12), 0 4px 12px rgba(60, 64, 67, 0.06);
+    }
+    [data-theme="dark"] {
+      --bg: #1F1F1F;
+      --surface: #28292A;
+      --surface-alt: #303134;
+      --border: #3C4043;
+      --text: #E8EAED;
+      --muted: #9AA0A6;
+      --amber: #FBBF24;
+      --amber-bg: rgba(245, 158, 11, 0.16);
+      --cobalt: #60A5FA;
+      --cobalt-bg: rgba(37, 99, 235, 0.18);
+      --emerald: #34D399;
+      --emerald-bg: rgba(16, 185, 129, 0.16);
+      --danger: #F28B82;
+      --danger-bg: rgba(217, 48, 37, 0.18);
+      --shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background-color: var(--bg);
+      background-image: radial-gradient(var(--border) 1px, transparent 1px);
+      background-size: 20px 20px;
+      color: var(--text);
+      min-height: 100vh;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 24px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand img { width: 32px; height: 32px; border-radius: 8px; }
+    .brand h1 { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -0.02em; }
+    .brand span { font-size: 12px; color: var(--muted); }
+    .toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    select, button {
+      font-family: inherit;
+      font-size: 13px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      padding: 7px 14px;
+      cursor: pointer;
+    }
+    button.primary {
+      background: var(--cobalt);
+      color: #FFFFFF;
+      border-color: var(--cobalt);
+      font-weight: 600;
+    }
+    button.emerald {
+      background: var(--emerald);
+      color: #062E1F;
+      border-color: var(--emerald);
+      font-weight: 600;
+    }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    main {
+      max-width: 1320px;
+      margin: 20px auto;
+      padding: 0 20px 40px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+    }
+    @media (max-width: 900px) {
+      main { grid-template-columns: 1fr; }
+    }
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .panel-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .panel-title { font-size: 15px; font-weight: 600; margin: 0; }
+    .meta { font-size: 12px; color: var(--muted); }
+    textarea {
+      width: 100%;
+      min-height: 360px;
+      resize: vertical;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+      padding: 14px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 13px;
+      line-height: 1.55;
+    }
+    .card {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      background: var(--surface-alt);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .card.amber { border-left: 4px solid var(--amber); background: var(--amber-bg); }
+    .card.cobalt { border-left: 4px solid var(--cobalt); background: var(--cobalt-bg); }
+    .pill {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .pill.pass { background: var(--emerald-bg); color: var(--emerald); }
+    .pill.fail { background: var(--danger-bg); color: var(--danger); }
+    .pill.amber { background: var(--amber-bg); color: var(--amber); }
+    .flag-list { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.5; }
+    .suggestions { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip {
+      font-size: 12px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      cursor: pointer;
+    }
+    .chip.active { border-color: var(--cobalt); background: var(--cobalt); color: #FFF; }
+    input[type="text"] {
+      width: 100%;
+      padding: 9px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 13px;
+    }
+    .gate-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding-top: 8px;
+      border-top: 1px solid var(--border);
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <img src="/assets/icon.jpg" alt="Answerable">
+      <div>
+        <h1>Answerable</h1>
+        <span>100% local Paste-to-Word workbench</span>
+      </div>
+    </div>
+    <div class="toolbar">
+      <select id="profile">
+        <option value="finding">Profile: Pentest Finding</option>
+        <option value="pr">Profile: PR Description</option>
+        <option value="adr">Profile: ADR / RFC</option>
+        <option value="doc">Profile: Docs / README</option>
+        <option value="memo">Profile: Memo</option>
+        <option value="email">Profile: Email</option>
+      </select>
+      <button id="loadFinding" type="button">Sample Pentest Finding</button>
+      <button id="loadPr" type="button">Sample PR</button>
+      <button id="themeBtn" type="button">Dark Mode</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="panel">
+      <div class="panel-header">
+        <h2 class="panel-title">1. Paste Raw AI Output</h2>
+        <span class="meta" id="wordStats">0 words</span>
+      </div>
+      <textarea id="draftInput" placeholder="Paste AI-generated text here (runs strictly on localhost, nothing leaves your machine)..."></textarea>
+      <div style="display:flex; gap:10px; justify-content:flex-end;">
+        <button id="analyzeBtn" class="primary" type="button">Scan Tells, Bloat &amp; Claims</button>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-header">
+        <h2 class="panel-title">2. Flag, Defend &amp; Copy for Word</h2>
+        <span class="pill fail" id="gateBadge">Not scanned</span>
+      </div>
+      <div id="resultsArea" class="meta">Paste a draft on the left and click "Scan Tells, Bloat &amp; Claims".</div>
+      <div class="gate-bar">
+        <span class="meta" id="gateDetail"></span>
+        <div style="display:flex; gap:8px;">
+          <button id="copyMdBtn" type="button" disabled>Copy Markdown</button>
+          <button id="copyWordBtn" class="emerald" type="button" disabled>Copy for Word</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const SAMPLE_FINDING = \`**High Severity (CVSS 8.6): Insecure Direct Object Reference (IDOR) Vulnerability**
+
+In today's fast-paced digital landscape, access control is paramount to safeguarding sensitive customer data. Insecure Direct Object Reference (IDOR) is a critical broken access control vulnerability listed in the OWASP Top 10 that occurs when an application provides direct access to objects based on user-supplied input without proper authorization checks. This allows malicious actors to bypass authorization and access resources directly, potentially leading to catastrophic data breaches, regulatory fines under GDPR and HIPAA, and severe reputational damage.
+
+During testing, it was observed that the /api/v2/invoices/{id} endpoint allows any unauthenticated attacker to enumerate and download all customer invoices across the entire platform by incrementing the numeric ID parameter. Furthermore, an attacker could leverage this flaw to modify or delete financial records at scale.
+
+**Remediation:** Organizations should adopt a robust, holistic defense-in-depth security posture. Implement strict role-based access control (RBAC), migrate all identifiers to UUIDv4, deploy a Web Application Firewall (WAF) with custom anomaly detection rules, conduct regular security awareness training, and perform quarterly penetration tests.\`;
+
+    const SAMPLE_PR = \`Let's delve into our upgraded authentication security layer. It's not just a rate limiter, it's a paradigm shift in how we safeguard user accounts. This change introduces a robust distributed Redis rate limiter across all API endpoints, cutting brute-force login attempts by 95% with zero latency impact.\`;
+
+    const draftInput = document.getElementById('draftInput');
+    const profileSelect = document.getElementById('profile');
+    const wordStats = document.getElementById('wordStats');
+    const resultsArea = document.getElementById('resultsArea');
+    const gateBadge = document.getElementById('gateBadge');
+    const gateDetail = document.getElementById('gateDetail');
+    const copyMdBtn = document.getElementById('copyMdBtn');
+    const copyWordBtn = document.getElementById('copyWordBtn');
+
+    let currentAnalysis = null;
+    let initialCounts = { tells: 0, bloat: 0 };
+    const answers = {};
+
+    function updateWordCount() {
+      const words = draftInput.value.trim() ? draftInput.value.trim().split(/\\s+/).length : 0;
+      wordStats.textContent = words + ' words';
+    }
+    draftInput.addEventListener('input', updateWordCount);
+
+    document.getElementById('loadFinding').addEventListener('click', () => {
+      profileSelect.value = 'finding';
+      draftInput.value = SAMPLE_FINDING;
+      updateWordCount();
+    });
+
+    document.getElementById('loadPr').addEventListener('click', () => {
+      profileSelect.value = 'pr';
+      draftInput.value = SAMPLE_PR;
+      updateWordCount();
+    });
+
+    document.getElementById('themeBtn').addEventListener('click', (e) => {
+      const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+      document.documentElement.setAttribute('data-theme', dark ? 'light' : 'dark');
+      e.target.textContent = dark ? 'Dark Mode' : 'Light Mode';
+    });
+
+    async function runAnalyze(preserveInitial = false) {
+      const text = draftInput.value;
+      if (!text.trim()) return;
+      const res = await fetch('/api/analyze', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ text, profile: profileSelect.value })
+      });
+      currentAnalysis = await res.json();
+      if (!preserveInitial) {
+        initialCounts = { tells: currentAnalysis.tells.length, bloat: currentAnalysis.bloat.length };
+      }
+      renderResults();
+      await evaluateGate();
+    }
+
+    document.getElementById('analyzeBtn').addEventListener('click', () => runAnalyze(false));
+
+    function renderResults() {
+      resultsArea.textContent = '';
+      if (!currentAnalysis) return;
+
+      // Stage A Card
+      if (currentAnalysis.tells.length > 0 || currentAnalysis.bloat.length > 0) {
+        const card = document.createElement('div');
+        card.className = 'card amber';
+        const title = document.createElement('strong');
+        title.textContent = 'Stage A: ' + currentAnalysis.tells.length + ' AI tells & ' + currentAnalysis.bloat.length + ' bloat blocks (' + currentAnalysis.bloatPercent + '% padding)';
+        card.appendChild(title);
+
+        const ul = document.createElement('ul');
+        ul.className = 'flag-list';
+        for (const b of currentAnalysis.bloat) {
+          const li = document.createElement('li');
+          li.textContent = '[Bloat] ' + b.match + ' — ' + b.message;
+          ul.appendChild(li);
+        }
+        for (const t of currentAnalysis.tells.slice(0, 6)) {
+          const li = document.createElement('li');
+          li.textContent = '[' + t.category + '] "' + t.match + '"';
+          ul.appendChild(li);
+        }
+        card.appendChild(ul);
+
+        const fixBtn = document.createElement('button');
+        fixBtn.type = 'button';
+        fixBtn.textContent = 'Cut Bloat & Fix Tells';
+        fixBtn.addEventListener('click', async () => {
+          const res = await fetch('/api/apply-stage-a', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ text: draftInput.value })
+          });
+          const data = await res.json();
+          draftInput.value = data.text;
+          updateWordCount();
+          await runAnalyze(true);
+        });
+        card.appendChild(fixBtn);
+        resultsArea.appendChild(card);
+      }
+
+      // Stage B Claim Cards
+      for (const claim of currentAnalysis.claims) {
+        const card = document.createElement('div');
+        card.className = 'card cobalt';
+        const q = document.createElement('strong');
+        q.textContent = claim.question;
+        card.appendChild(q);
+
+        const chips = document.createElement('div');
+        chips.className = 'suggestions';
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.placeholder = 'Answer in your own words (or pick an option above)...';
+        if (answers[claim.id]?.answer) input.value = answers[claim.id].answer;
+
+        for (const sug of claim.suggestions) {
+          const chip = document.createElement('button');
+          chip.type = 'button';
+          chip.className = 'chip' + (answers[claim.id]?.answer === sug ? ' active' : '');
+          chip.textContent = sug;
+          chip.addEventListener('click', () => {
+            input.value = sug;
+            const lower = sug.toLowerCase();
+            const resolution = lower.includes('cut') || lower.includes('remove') || lower.includes('narrow') || lower.includes('not tested') ? 'softened' : 'woven';
+            answers[claim.id] = { claimId: claim.id, claimText: claim.text, resolution, answer: sug };
+            renderResults();
+            evaluateGate();
+          });
+          chips.appendChild(chip);
+        }
+        card.appendChild(chips);
+
+        input.addEventListener('input', () => {
+          const val = input.value.trim();
+          const lower = val.toLowerCase();
+          const resolution = lower.startsWith('cut') || lower.startsWith('drop') ? 'softened' : (lower.startsWith('keep') ? 'waived' : 'woven');
+          answers[claim.id] = { claimId: claim.id, claimText: claim.text, resolution, answer: val, updatedText: val };
+          evaluateGate();
+        });
+        card.appendChild(input);
+        resultsArea.appendChild(card);
+      }
+
+      if (currentAnalysis.claims.length === 0 && currentAnalysis.tells.length === 0 && currentAnalysis.bloat.length === 0) {
+        const ok = document.createElement('div');
+        ok.className = 'meta';
+        ok.textContent = 'No tells, bloat, or high-stakes claims flagged.';
+        resultsArea.appendChild(ok);
+      }
+    }
+
+    async function evaluateGate() {
+      if (!currentAnalysis) return;
+      const resolutions = Object.values(answers);
+      const res = await fetch('/api/gate', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          text: draftInput.value,
+          analysis: currentAnalysis,
+          resolutions,
+          initialTellsCount: initialCounts.tells,
+          initialBloatCount: initialCounts.bloat
+        })
+      });
+      const report = await res.json();
+      gateBadge.className = 'pill ' + (report.passed ? 'pass' : 'fail');
+      gateBadge.textContent = report.passed ? 'Ship Gate: PASS' : 'Ship Gate: FAIL';
+      gateDetail.textContent = 'Tells: ' + report.tellsRemaining + ' | Bloat: ' + report.bloatRemaining + ' | Unsupported: ' + report.counts.unsupported + ' | Specifics: ' + (report.groundedSpecifics.passed ? 'PASS' : report.groundedSpecifics.detail);
+      copyMdBtn.disabled = !report.passed;
+      copyWordBtn.disabled = !report.passed;
+    }
+
+    copyMdBtn.addEventListener('click', async () => {
+      await navigator.clipboard.writeText(draftInput.value);
+      copyMdBtn.textContent = 'Copied Markdown!';
+      setTimeout(() => { copyMdBtn.textContent = 'Copy Markdown'; }, 1500);
+    });
+
+    copyWordBtn.addEventListener('click', async () => {
+      const plain = draftInput.value.replace(/\\*\\*(.*?)\\*\\*/g, '$1').replace(/\`([^\`]+)\`/g, '$1');
+      const htmlLines = draftInput.value.split(/\\n\\n+/).map((p) => {
+        const escaped = p.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+          .replace(/\\*\\*(.*?)\\*\\*/g, '<strong>$1</strong>')
+          .replace(/\`([^\`]+)\`/g, '<code>$1</code>');
+        return '<p style="font-family:Calibri,Arial,sans-serif;font-size:11pt;line-height:1.4;">' + escaped + '</p>';
+      }).join('');
+      if (typeof ClipboardItem !== 'undefined' && navigator.clipboard.write) {
+        await navigator.clipboard.write([
+          new ClipboardItem({
+            'text/html': new Blob([htmlLines], { type: 'text/html' }),
+            'text/plain': new Blob([plain], { type: 'text/plain' })
+          })
+        ]);
+      } else {
+        await navigator.clipboard.writeText(plain);
+      }
+      copyWordBtn.textContent = 'Copied for Word!';
+      setTimeout(() => { copyWordBtn.textContent = 'Copy for Word'; }, 1500);
+    });
+  </script>
+</body>
+</html>`;
+}

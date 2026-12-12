@@ -1,0 +1,12 @@
+extends: existence
+message: "Cut inflated filler '%s'."
+ignorecase: true
+level: warning
+tokens:
+  - "in today's fast-paced"
+  - "serves as a testament"
+  - "it is worth noting"
+  - "plays a (?:crucial|vital|pivotal) role"
+  - "needless to say"
+  - "in conclusion"
+  - "at its core"
