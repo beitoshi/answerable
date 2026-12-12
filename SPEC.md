@@ -11,7 +11,7 @@ The problem has two halves:
 - **Tone.** AI drafts carry recognisable tells: filler, inflated significance, "it's not X, it's Y" constructions, uniform rhythm. Readers notice and trust the text less.
 - **Understanding.** People paste AI output they never fully read. They can't answer a follow-up question, and errors or invented detail go out under their name. Research on human-AI co-writing finds people later misremember which ideas came from them and which from the AI.
 
-Existing tools solve the first half (detect or rewrite the tells). None of them make the writer prove they understand the text or add what only they know. That second half—understanding and ownership—is this product.
+Existing tools solve the first half (detect or rewrite the tells). None of them make the writer prove they understand the text or add what only they know. That second half, understanding and ownership, is this product.
 
 ## Target users
 
@@ -25,7 +25,7 @@ v1 focuses on people who already draft in Markdown, editors, repositories, or co
 **The ground-truth advantage:** For developers, Answerable can compare draft prose against `--diff` or repository context. When a PR description claims "40% faster queries" or "eliminates retries across all services," the engine checks the diff and asks surgical, grounded questions instead of generic prose prompts.
 
 **Out of scope for v1:**
-- Non-technical office-suite professionals (Google Docs, Microsoft Word, Gmail) — deferred to v2.
+- Non-technical office-suite professionals (Google Docs, Microsoft Word, Gmail): deferred to v2.
 - Students (academic-integrity use cases pull toward detection and policing).
 - Content creators (pull toward SEO and volume).
 
@@ -57,7 +57,7 @@ flowchart TD
 
 ### Step-by-step flow
 
-1. **Parse & Scope.** Strip non-prose regions—fenced code blocks, inline code, URLs, YAML frontmatter, and blockquotes (attributed to someone else)—so they never trigger false positives. Optionally ingest `--diff` or repo context for ground-truth checking.
+1. **Parse & Scope.** Strip non-prose regions (fenced code blocks, inline code, URLs, YAML frontmatter, and blockquotes attributed to someone else) so they never trigger false positives. Optionally ingest `--diff` or repo context for ground-truth checking.
 2. **Stage A: Tell Scan.** Run Vale's `ai-tells` rules deterministically offline (target: under 200ms). Flag AI phrasing with rule names and suggested fixes, and offer a quick tone cleanup before moving to claims.
 3. **Stage B: Claim Extraction & Triage.** Extract factual claims, numbers/metrics, strong recommendations, and causal or comparative assertions. Rank by stakes and cap at 3–5 questions per run by default. Reuse local content-hashed receipts so unchanged, already-defended claims stay green across edit iterations.
 4. **Stage B: Natural Defend Prompts.** For each triaged claim, ask one human-only question. Writers reply in plain English (or click a suggested option / single-key shortcut), never typing internal mode labels. The engine silently infers one of four internal accounting states:
@@ -76,17 +76,17 @@ Consider an AI-drafted PR description checked with `answerable check pr.md --pro
 > Let's delve into the new retry logic. It's not just a refactor, it's a paradigm shift in how we handle transient failures. This change reduces p95 latency by 40% and eliminates retry storms across all services. By adopting exponential backoff with jitter, our architecture becomes fundamentally more resilient.
 
 **1. Tell Scan flags:**
-- `delve into` (`ai-tells.Vocabulary`) — replace with direct phrasing or cut.
-- `It's not just a refactor, it's a paradigm shift` (`ai-tells.ContrastiveFormula`) — state the concrete change instead.
+- `delve into` (`ai-tells.Vocabulary`): replace with direct phrasing or cut.
+- `It's not just a refactor, it's a paradigm shift` (`ai-tells.ContrastiveFormula`): state the concrete change instead.
 
 **2. Claim Extraction & Triage (2 high-stakes claims vs. `--diff`):**
-- **Claim 1:** *"reduces p95 latency by 40%"* — Diff contains no benchmark or load test.
+- **Claim 1:** *"reduces p95 latency by 40%"* (diff contains no benchmark or load test).
   - **Prompt:** *"Where does the 40% p95 latency figure come from?"*
   - **Writer answer:** *"Oops, AI made that up. Local load test on staging showed p95 dropped from 420ms to 310ms under 500 rps."*
   - **Resolution (inferred: weave into draft):** Replaces "40%" with *"from 420ms to 310ms in a 500 rps staging load test"*.
-- **Claim 2:** *"eliminates retry storms across all services"* — Diff only touches `billing-worker`.
+- **Claim 2:** *"eliminates retry storms across all services"* (diff only touches `billing-worker`).
   - **Prompt:** *"The diff only modifies `billing-worker`. Why does this apply across all services?"*
-  - **Writer answer:** *"It doesn't—only billing-worker uses this retry helper right now."*
+  - **Writer answer:** *"It doesn't. Only billing-worker uses this retry helper right now."*
   - **Resolution (inferred: cut/soften):** Updates text to *"caps retry bursts in `billing-worker`"*.
 
 **3. Grounded Specifics (`pr` profile):**
@@ -123,7 +123,7 @@ The MVP ships five features. The first is borrowed; the other four are what make
 
 To avoid frustrating "LLM-as-a-judge" false rejections, Answerable does **not** grade human prose quality with an opaque score. An answer passes validation if it satisfies transparent, lightweight checks:
 - **Non-empty & human-written:** Passes the tell scan itself (catches pasted AI answers).
-- **Concrete substance OR draft change:** Names a specific entity, source, number, constraint, or decision rationale—or the draft diff confirms the claim was removed or qualified.
+- **Concrete substance OR draft change:** Names a specific entity, source, number, constraint, or decision rationale, or the draft diff confirms the claim was removed or qualified.
 
 ### Outside the MVP
 
@@ -190,9 +190,9 @@ Forcing a single local-LLM setup creates onboarding friction and risks weak extr
 ### Privacy & persistence boundary
 
 - **Raw free-text answers** (which may contain sensitive internal context such as *"VP insisted on this for the Acme renewal"*) stay ephemeral or local-only in `.answerable/sessions/` and are always `.gitignore`d.
-- **CI and caching receipts** store only content-hashed claim IDs, resolution status (`defended`, `revised`, `waived`), rule version, and timestamps—never raw private answers. Two-part transport:
+- **CI and caching receipts** store only content-hashed claim IDs, resolution status (`defended`, `revised`, `waived`), rule version, and timestamps (never raw private answers). Two-part transport:
   1. **Repo files (docs, ADRs, READMEs):** `.answerable/receipts.json` (`.gitignore`d by default for local edit-loop caching; committed only in repos that opt into CI gating).
-  2. **PR descriptions:** Hidden HTML comment footer (`<!-- answerable-receipt: sha256:... -->`) in the PR body—zero repo files and zero host-specific API adapters.
+  2. **PR descriptions:** Hidden HTML comment footer (`<!-- answerable-receipt: sha256:... -->`) in the PR body, requiring zero repo files and zero host-specific API adapters.
 
 ## Risks and decisions
 
@@ -219,7 +219,7 @@ The biggest risk is friction: if the defend step feels like homework, people wil
 
 ## Roadmap & measurable phase gates
 
-Four phases, each unlocked by an explicit gate. Phase 1 tests the risky behavioral hypothesis—whether writers will actually answer defend prompts—before writing CLI or IDE infrastructure.
+Four phases, each unlocked by an explicit gate. Phase 1 tests the risky behavioral hypothesis (whether writers will actually answer defend prompts) before writing CLI or IDE infrastructure.
 
 ```mermaid
 flowchart LR
@@ -232,14 +232,14 @@ flowchart LR
     G3 -- "Pass" --> P4["Phase 4: v2 Expansion"]
 ```
 
-- **Phase 1 — Skill-Only Validation (no CLI code).**
+- **Phase 1: Skill-Only Validation (no CLI code).**
   Build and test `SKILL.md` in real agent workflows across at least 10 real drafts from at least 5 users.
   - *Gate 1 criteria:* ≥70% prompt completion without skipping, ≥50% of runs produce a substantive draft edit, and voluntary reuse on a second draft. If Phase 1 fails, redesign the defend loop before building the CLI.
-- **Phase 2 — CLI Core + Skill Integration (MVP).**
+- **Phase 2: CLI Core + Skill Integration (MVP).**
   Ship the CLI binary (`answerable check`), Vale `ai-tells` integration, claim extraction/triage, `--diff` grounding, claim caching, hashed receipts, and CI gate, with the Agent Skill calling the CLI.
   - *Gate 2 criteria:* Reliable daily dogfooding on real PRs/docs and measured hard-negative false-positive rate on a human-written corpus.
-- **Phase 3 — VS Code Extension.**
+- **Phase 3: VS Code Extension.**
   Ship LSP diagnostics and an inline side panel powered by the CLI's JSON output.
   - *Gate 3 criteria:* Sustained weekly active usage in editor drafting workflows.
-- **Phase 4 — v2 Expansion.**
+- **Phase 4: v2 Expansion.**
   Expand beyond developer/Markdown workflows into browser extensions, Google Docs/Notion add-ons, and deeper repository grounding.

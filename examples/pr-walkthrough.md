@@ -15,7 +15,7 @@ This walkthrough shows Answerable ([skills/answerable/SKILL.md](../skills/answer
 
 ---
 
-## 2. Stage A — Quick Tone Fix (`profile: pr`)
+## 2. Stage A: Quick Tone Fix (`profile: pr`)
 
 Answerable scans the prose for recognizable AI tells first, before asking any claim questions:
 
@@ -29,7 +29,7 @@ The writer confirms **yes** to apply the tone fixes first, clearing the noise be
 
 ---
 
-## 3. Stage B — Claim Check & Grounded Specifics
+## 3. Stage B: Claim Check & Grounded Specifics
 
 Next, Answerable cross-checks the remaining high-stakes claims against `git diff` and asks plain-English questions (never forcing the user to type internal mode labels):
 
