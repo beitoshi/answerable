@@ -1,19 +1,21 @@
 # Contributing to Answerable
 
-## Branching & Git Hygiene
+## Branching & PR Workflow
 
-Keep `main` clean. Never commit directly to `main`. Create a branch off `main` for every change:
+Keep `main` clean. Never commit or merge directly to `main` locally. For every change:
 
-- `feat/<short-name>`: new features or capabilities
-- `fix/<short-name>`: bug fixes
-- `security/<short-name>`: security patches or privacy fixes
-- `docs/<short-name>`: documentation, spec, or example updates
-
-Commit focused changes with clear messages to your branch first, and confirm before merging any branch into `main`.
+1. **Branch off `main`:**
+   - `feat/<short-name>`: new features or capabilities
+   - `fix/<short-name>`: bug fixes
+   - `security/<short-name>`: security patches or privacy fixes
+   - `docs/<short-name>`: documentation, spec, or example updates
+2. **Commit & push:** Commit focused changes with clear messages to your branch and push the branch to `origin`.
+3. **Open a Pull Request:** Target `main` with a concise PR description checked against `git diff`.
+4. **Confirm & merge:** Wait for review/confirmation before merging the PR into `main`, then delete the merged branch.
 
 ## PR & Doc Quality (Dogfooding)
 
-Before merging, run Answerable ([skills/answerable/SKILL.md](skills/answerable/SKILL.md)) on your PR description and any modified docs to catch AI tells and verify every claim against `git diff`.
+Before merging, run Answerable ([skills/answerable/SKILL.md](skills/answerable/SKILL.md) or `node bin/answerable.js check`) on your PR description and any modified docs to catch AI tells, textbook bloat, and unverified claims against `git diff`.
 
 ## Privacy
 
