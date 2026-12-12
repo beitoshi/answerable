@@ -4,10 +4,11 @@
 
 Answerable runs on an AI-assisted draft before you ship it. It checks for recognizable AI phrasing, asks you to back up high-stakes claims in your own words, and makes sure the text includes specifics an AI could not invent.
 
-> **Example:** An AI-drafted PR claims *"reduces p95 latency by 40%"* with no benchmark in the diff. Answerable flags it, asks for the source, and updates the draft with your real number (*"p95 dropped from 420ms to 310ms in a 500 rps staging run"*).
+> **Example:** An AI-drafted PR claims *"reduces p95 latency by 40%"* with no benchmark in the diff. Answerable flags it, asks for the source, and updates the draft with your real number (*"p95 dropped from 420ms to 310ms in a 500 rps staging run"*). See the [full PR walkthrough](examples/pr-walkthrough.md).
 
 - **Product Spec:** [SPEC.md](SPEC.md)
 - **Phase 1 Agent Skill Prototype:** [skills/answerable/SKILL.md](skills/answerable/SKILL.md)
+- **Example Walkthrough:** [examples/pr-walkthrough.md](examples/pr-walkthrough.md)
 
 ---
 
