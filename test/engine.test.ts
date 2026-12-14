@@ -113,3 +113,28 @@ test('local UI request handler serves HTML and analyzes drafts', async () => {
   assert.ok(data.tells.length >= 2);
   assert.ok(data.claims.length >= 1);
 });
+
+test('HackerOne Basecamp CVE-2017-8291 finding has zero false tells, flags CVE/RCE claims, and passes once defended', async () => {
+  const h1Finding = [
+    "A critical flaw in Basecamp's profile image upload function leads to remote command execution. Images are converted on the server side, but not only image files but also PostScript/EPS files are accepted (if renamed to .gif). This is probably due to ImageMagick / GraphicsMagick being used for image conversion, which calls a PostScript interpreter (Ghostscript) if the input file starts with '%!'. The used Ghostscript version however has a security bug (CVE-2017-8291) leading to remote command execution.",
+    "/Proof of concept/: Upload the attached rce.gif file as profile image (change the `ping -c1 attacker.com' to some other shell command).",
+    '/Mitigation/: Upgrade Ghostscript; also, before processing uploaded images make sure they are real image files (e.g. based on magic header)',
+    'Impact',
+    'Gain a remote shell; from here start exploitation/privilege escalation',
+  ].join('\n');
+
+  const analysis = await analyzeDraft(h1Finding, { profile: 'finding' });
+  assert.equal(analysis.tells.length, 0);
+  assert.equal(analysis.bloat.length, 0);
+  assert.ok(analysis.claims.length >= 2);
+  assert.equal(analysis.groundedSpecifics.passed, true);
+
+  const resolutions = analysis.claims.map((c) => ({
+    claimId: c.id,
+    claimText: c.text,
+    resolution: 'woven' as const,
+    answer: 'Verified ping -c1 callback from target server using rce.gif upload.',
+  }));
+  const report = evaluateShipGate(h1Finding, analysis, resolutions);
+  assert.equal(report.passed, true);
+});

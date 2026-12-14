@@ -253,6 +253,7 @@ During testing, it was observed that the /api/v2/invoices/{id} endpoint allows a
     const copyWordBtn = document.getElementById('copyWordBtn');
 
     let currentAnalysis = null;
+    let lastReport = null;
     let initialCounts = { tells: 0, bloat: 0 };
     const answers = {};
 
@@ -292,8 +293,8 @@ During testing, it was observed that the /api/v2/invoices/{id} endpoint allows a
       if (!preserveInitial) {
         initialCounts = { tells: currentAnalysis.tells.length, bloat: currentAnalysis.bloat.length };
       }
-      renderResults();
       await evaluateGate();
+      renderResults();
     }
 
     document.getElementById('analyzeBtn').addEventListener('click', () => runAnalyze(false));
@@ -385,10 +386,39 @@ During testing, it was observed that the /api/v2/invoices/{id} endpoint allows a
         resultsArea.appendChild(card);
       }
 
-      if (currentAnalysis.claims.length === 0 && currentAnalysis.tells.length === 0 && currentAnalysis.bloat.length === 0) {
+      if (lastReport && !lastReport.groundedSpecifics.passed) {
+        const card = document.createElement('div');
+        card.className = 'card amber';
+        const title = document.createElement('strong');
+        title.textContent = 'Grounded Specifics Required (' + currentAnalysis.profile + ' profile)';
+        card.appendChild(title);
+        const detail = document.createElement('div');
+        detail.className = 'meta';
+        detail.textContent = lastReport.groundedSpecifics.detail;
+        card.appendChild(detail);
+
+        const specInput = document.createElement('input');
+        specInput.type = 'text';
+        specInput.placeholder = 'Add a concrete PoC, endpoint, or example to include in your draft...';
+        const addBtn = document.createElement('button');
+        addBtn.type = 'button';
+        addBtn.textContent = 'Append Detail & Re-check';
+        addBtn.addEventListener('click', async () => {
+          const val = specInput.value.trim();
+          if (!val) return;
+          draftInput.value = draftInput.value.trim() + '\\n\\n' + val;
+          updateWordCount();
+          await runAnalyze(true);
+        });
+        card.appendChild(specInput);
+        card.appendChild(addBtn);
+        resultsArea.appendChild(card);
+      }
+
+      if (lastReport && lastReport.passed) {
         const ok = document.createElement('div');
         ok.className = 'meta';
-        ok.textContent = 'No tells, bloat, or high-stakes claims flagged.';
+        ok.textContent = 'All checks passed. Ready to copy for Word.';
         resultsArea.appendChild(ok);
       }
     }
@@ -408,6 +438,7 @@ During testing, it was observed that the /api/v2/invoices/{id} endpoint allows a
         })
       });
       const report = await res.json();
+      lastReport = report;
       gateBadge.className = 'pill ' + (report.passed ? 'pass' : 'fail');
       gateBadge.textContent = report.passed ? 'Ship Gate: PASS' : 'Ship Gate: FAIL';
       gateDetail.textContent = 'Tells: ' + report.tellsRemaining + ' | Bloat: ' + report.bloatRemaining + ' | Unsupported: ' + report.counts.unsupported + ' | Specifics: ' + (report.groundedSpecifics.passed ? 'PASS' : report.groundedSpecifics.detail);
