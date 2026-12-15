@@ -218,10 +218,17 @@ export function renderWorkbenchHtml(): string {
 
     <section class="panel">
       <div class="panel-header">
-        <h2 class="panel-title">2. Flag, Defend &amp; Copy for Word</h2>
+        <h2 class="panel-title">2. Flag &amp; Defend</h2>
         <span class="pill fail" id="gateBadge">Not scanned</span>
       </div>
       <div id="resultsArea" class="meta">Paste a draft on the left and click "Scan Tells, Bloat &amp; Claims".</div>
+      <div style="display:flex; flex-direction:column; gap:6px;">
+        <div class="panel-header">
+          <h3 class="panel-title" style="font-size:14px;">3. Final Output (Ready for Word)</h3>
+          <span class="meta" id="finalStats"></span>
+        </div>
+        <textarea id="finalOutput" style="min-height:180px;" placeholder="Your cleaned and defended text will appear here..."></textarea>
+      </div>
       <div class="gate-bar">
         <span class="meta" id="gateDetail"></span>
         <div style="display:flex; gap:8px;">
@@ -244,6 +251,8 @@ During testing, it was observed that the /api/v2/invoices/{id} endpoint allows a
     const SAMPLE_PR = \`Let's delve into our upgraded authentication security layer. It's not just a rate limiter, it's a paradigm shift in how we safeguard user accounts. This change introduces a robust distributed Redis rate limiter across all API endpoints, cutting brute-force login attempts by 95% with zero latency impact.\`;
 
     const draftInput = document.getElementById('draftInput');
+    const finalOutput = document.getElementById('finalOutput');
+    const finalStats = document.getElementById('finalStats');
     const profileSelect = document.getElementById('profile');
     const wordStats = document.getElementById('wordStats');
     const resultsArea = document.getElementById('resultsArea');
@@ -351,11 +360,16 @@ During testing, it was observed that the /api/v2/invoices/{id} endpoint allows a
         q.textContent = claim.question;
         card.appendChild(q);
 
+        const excerpt = document.createElement('div');
+        excerpt.className = 'meta';
+        excerpt.textContent = 'Flagged: "' + claim.text + '"';
+        card.appendChild(excerpt);
+
         const chips = document.createElement('div');
         chips.className = 'suggestions';
         const input = document.createElement('input');
         input.type = 'text';
-        input.placeholder = 'Answer in your own words (or pick an option above)...';
+        input.placeholder = 'Rewrite this sentence in your own words (or pick an option above)...';
         if (answers[claim.id]?.answer) input.value = answers[claim.id].answer;
 
         for (const sug of claim.suggestions) {
@@ -366,7 +380,16 @@ During testing, it was observed that the /api/v2/invoices/{id} endpoint allows a
           chip.addEventListener('click', () => {
             input.value = sug;
             const lower = sug.toLowerCase();
-            const resolution = lower.includes('cut') || lower.includes('remove') || lower.includes('narrow') || lower.includes('not tested') ? 'softened' : 'woven';
+            let resolution = 'woven';
+            if (lower.startsWith('cut') || lower.startsWith('remove the') || lower.startsWith('drop ')) {
+              resolution = 'softened';
+            } else if (
+              lower.startsWith('confirmed') ||
+              lower.startsWith('demonstrated directly') ||
+              lower.startsWith('keep ')
+            ) {
+              resolution = 'waived';
+            }
             answers[claim.id] = { claimId: claim.id, claimText: claim.text, resolution, answer: sug };
             renderResults();
             evaluateGate();
@@ -378,8 +401,16 @@ During testing, it was observed that the /api/v2/invoices/{id} endpoint allows a
         input.addEventListener('input', () => {
           const val = input.value.trim();
           const lower = val.toLowerCase();
-          const resolution = lower.startsWith('cut') || lower.startsWith('drop') ? 'softened' : (lower.startsWith('keep') ? 'waived' : 'woven');
-          answers[claim.id] = { claimId: claim.id, claimText: claim.text, resolution, answer: val, updatedText: val };
+          const resolution = lower === 'cut' || lower.startsWith('cut ') || lower.startsWith('drop ')
+            ? 'softened'
+            : (lower.startsWith('keep') ? 'waived' : 'woven');
+          answers[claim.id] = {
+            claimId: claim.id,
+            claimText: claim.text,
+            resolution,
+            answer: val,
+            updatedText: resolution === 'woven' ? val : ''
+          };
           evaluateGate();
         });
         card.appendChild(input);
@@ -439,6 +470,12 @@ During testing, it was observed that the /api/v2/invoices/{id} endpoint allows a
       });
       const report = await res.json();
       lastReport = report;
+      if (typeof report.patchedText === 'string') {
+        finalOutput.value = report.patchedText;
+        const origWords = draftInput.value.trim() ? draftInput.value.trim().split(/\\s+/).length : 0;
+        const finalWords = report.patchedText.trim() ? report.patchedText.trim().split(/\\s+/).length : 0;
+        finalStats.textContent = origWords + ' -> ' + finalWords + ' words';
+      }
       gateBadge.className = 'pill ' + (report.passed ? 'pass' : 'fail');
       gateBadge.textContent = report.passed ? 'Ship Gate: PASS' : 'Ship Gate: FAIL';
       gateDetail.textContent = 'Tells: ' + report.tellsRemaining + ' | Bloat: ' + report.bloatRemaining + ' | Unsupported: ' + report.counts.unsupported + ' | Specifics: ' + (report.groundedSpecifics.passed ? 'PASS' : report.groundedSpecifics.detail);
@@ -447,14 +484,15 @@ During testing, it was observed that the /api/v2/invoices/{id} endpoint allows a
     }
 
     copyMdBtn.addEventListener('click', async () => {
-      await navigator.clipboard.writeText(draftInput.value);
+      await navigator.clipboard.writeText(finalOutput.value);
       copyMdBtn.textContent = 'Copied Markdown!';
       setTimeout(() => { copyMdBtn.textContent = 'Copy Markdown'; }, 1500);
     });
 
     copyWordBtn.addEventListener('click', async () => {
-      const plain = draftInput.value.replace(/\\*\\*(.*?)\\*\\*/g, '$1').replace(/\`([^\`]+)\`/g, '$1');
-      const htmlLines = draftInput.value.split(/\\n\\n+/).map((p) => {
+      const outputText = finalOutput.value;
+      const plain = outputText.replace(/\\*\\*(.*?)\\*\\*/g, '$1').replace(/\`([^\`]+)\`/g, '$1');
+      const htmlLines = outputText.split(/\\n\\n+/).map((p) => {
         const escaped = p.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
           .replace(/\\*\\*(.*?)\\*\\*/g, '<strong>$1</strong>')
           .replace(/\`([^\`]+)\`/g, '<code>$1</code>');

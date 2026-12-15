@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runBloatScan } from './bloat-scanner.ts';
 import { analyzeDraft, evaluateShipGate } from './engine.ts';
+import { applyResolutionsToDraft } from './patcher.ts';
 import type { AnalysisResult, ClaimResolution, Mode, Profile } from './types.ts';
 import { renderWorkbenchHtml } from './ui-html.ts';
 import { applyQuickToneFixes, runTellScan } from './vale-runner.ts';
@@ -91,14 +92,19 @@ export async function handleUiRequest(req: IncomingMessage, res: ServerResponse)
         initialTellsCount?: number;
         initialBloatCount?: number;
       }>(req);
-      const report = evaluateShipGate(
+      const patchedText = applyResolutionsToDraft(
         body.text ?? '',
+        body.analysis?.claims ?? [],
+        body.resolutions ?? [],
+      );
+      const report = evaluateShipGate(
+        patchedText,
         body.analysis,
         body.resolutions ?? [],
         body.initialTellsCount,
         body.initialBloatCount,
       );
-      sendJson(res, 200, report);
+      sendJson(res, 200, { ...report, patchedText });
       return;
     }
 
