@@ -388,6 +388,9 @@ During testing, it was observed that the /api/v2/invoices/{id} endpoint allows a
     let activeHighlightText = '';
     let activeClaimId = '';
     const answers = {};
+    const cardModes = {};
+    const cardEditText = {};
+    const cardKeepReason = {};
 
     function syncScroll() {
       editorBackdrop.scrollTop = draftInput.scrollTop;
@@ -623,6 +626,10 @@ During testing, it was observed that the /api/v2/invoices/{id} endpoint allows a
       const totalClaims = currentAnalysis.claims.length;
       for (let idx = 0; idx < totalClaims; idx += 1) {
         const claim = currentAnalysis.claims[idx];
+        if (!cardModes[claim.id]) cardModes[claim.id] = 'none';
+        if (!(claim.id in cardEditText)) cardEditText[claim.id] = claim.text;
+        if (!(claim.id in cardKeepReason)) cardKeepReason[claim.id] = '';
+
         const card = document.createElement('div');
         card.className = 'card cobalt' + (activeHighlightText === claim.text ? ' active-card' : '');
         const highlightThis = (scroll) => {
@@ -641,9 +648,10 @@ During testing, it was observed that the /api/v2/invoices/{id} endpoint allows a
         const label = document.createElement('span');
         label.textContent = 'Claim ' + (idx + 1) + ' of ' + totalClaims;
         const status = document.createElement('span');
-        const hasAnswer = Boolean(answers[claim.id]?.answer?.trim()) || answers[claim.id]?.resolution === 'softened';
-        status.className = 'pill ' + (hasAnswer ? 'pass' : 'amber');
-        status.textContent = hasAnswer ? 'Answered' : 'Needs answer';
+        status.setAttribute('data-status-for', claim.id);
+        const st = lastReport?.claimStatuses?.[claim.id];
+        status.className = 'pill ' + (st?.valid ? 'pass' : 'amber');
+        status.textContent = st?.valid ? 'Answered' : 'Needs answer';
         metaRow.appendChild(label);
         metaRow.appendChild(status);
         card.appendChild(metaRow);
@@ -657,55 +665,138 @@ During testing, it was observed that the /api/v2/invoices/{id} endpoint allows a
         excerpt.textContent = '"' + claim.text + '"';
         card.appendChild(excerpt);
 
-        const chips = document.createElement('div');
-        chips.className = 'suggestions';
-        const input = document.createElement('input');
-        input.type = 'text';
-        input.placeholder = 'Rewrite this sentence in your own words (or pick an option above)...';
-        if (answers[claim.id]?.answer) input.value = answers[claim.id].answer;
-
-        for (const sug of claim.suggestions) {
-          const chip = document.createElement('button');
-          chip.type = 'button';
-          chip.className = 'chip' + (answers[claim.id]?.answer === sug ? ' active' : '');
-          chip.textContent = sug;
-          chip.addEventListener('click', () => {
-            input.value = sug;
-            const lower = sug.toLowerCase();
-            let resolution = 'woven';
-            if (lower.startsWith('cut') || lower.startsWith('remove the') || lower.startsWith('drop ')) {
-              resolution = 'softened';
-            } else if (
-              lower.startsWith('confirmed') ||
-              lower.startsWith('demonstrated directly') ||
-              lower.startsWith('keep ')
-            ) {
-              resolution = 'waived';
+        const modeRow = document.createElement('div');
+        modeRow.className = 'suggestions';
+        const modeDefs = [
+          { key: 'edit', label: 'Edit sentence' },
+          { key: 'keep', label: 'Keep as-is' },
+          { key: 'cut', label: 'Cut sentence' }
+        ];
+        const mode = cardModes[claim.id];
+        for (const m of modeDefs) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'chip' + (mode === m.key ? ' active' : '');
+          btn.textContent = m.label;
+          btn.addEventListener('click', () => {
+            cardModes[claim.id] = m.key;
+            if (m.key === 'edit') {
+              const val = (cardEditText[claim.id] || claim.text).trim();
+              answers[claim.id] = {
+                claimId: claim.id,
+                claimText: claim.text,
+                resolution: 'woven',
+                answer: val,
+                updatedText: val
+              };
+            } else if (m.key === 'keep') {
+              const reason = (cardKeepReason[claim.id] || '').trim();
+              answers[claim.id] = {
+                claimId: claim.id,
+                claimText: claim.text,
+                resolution: 'waived',
+                answer: reason,
+                updatedText: ''
+              };
+            } else if (m.key === 'cut') {
+              answers[claim.id] = {
+                claimId: claim.id,
+                claimText: claim.text,
+                resolution: 'softened',
+                answer: 'cut',
+                updatedText: ''
+              };
             }
-            answers[claim.id] = { claimId: claim.id, claimText: claim.text, resolution, answer: sug };
             renderResults();
             evaluateGate();
           });
-          chips.appendChild(chip);
+          modeRow.appendChild(btn);
         }
-        card.appendChild(chips);
+        card.appendChild(modeRow);
 
-        input.addEventListener('input', () => {
-          const val = input.value.trim();
-          const lower = val.toLowerCase();
-          const resolution = lower === 'cut' || lower.startsWith('cut ') || lower.startsWith('drop ')
-            ? 'softened'
-            : (lower.startsWith('keep') ? 'waived' : 'woven');
-          answers[claim.id] = {
-            claimId: claim.id,
-            claimText: claim.text,
-            resolution,
-            answer: val,
-            updatedText: resolution === 'woven' ? val : ''
-          };
-          evaluateGate();
-        });
-        card.appendChild(input);
+        if (mode === 'edit') {
+          if (Array.isArray(claim.quickRewrites) && claim.quickRewrites.length > 0) {
+            const rwRow = document.createElement('div');
+            rwRow.className = 'suggestions';
+            for (const rw of claim.quickRewrites) {
+              const chip = document.createElement('button');
+              chip.type = 'button';
+              chip.className = 'chip';
+              chip.textContent = rw.label;
+              chip.addEventListener('click', () => {
+                cardEditText[claim.id] = rw.text;
+                answers[claim.id] = {
+                  claimId: claim.id,
+                  claimText: claim.text,
+                  resolution: 'woven',
+                  answer: rw.text,
+                  updatedText: rw.text
+                };
+                renderResults();
+                evaluateGate();
+              });
+              rwRow.appendChild(chip);
+            }
+            card.appendChild(rwRow);
+          }
+
+          const hintLabel = document.createElement('div');
+          hintLabel.className = 'meta';
+          hintLabel.textContent = 'Replaces sentence in final output:';
+          card.appendChild(hintLabel);
+
+          const input = document.createElement('input');
+          input.type = 'text';
+          input.value = cardEditText[claim.id];
+          input.addEventListener('input', () => {
+            const val = input.value;
+            cardEditText[claim.id] = val;
+            answers[claim.id] = {
+              claimId: claim.id,
+              claimText: claim.text,
+              resolution: 'woven',
+              answer: val.trim(),
+              updatedText: val.trim()
+            };
+            evaluateGate();
+          });
+          card.appendChild(input);
+        } else if (mode === 'keep') {
+          const hintLabel = document.createElement('div');
+          hintLabel.className = 'meta';
+          hintLabel.textContent = 'Source or reason (audit check only, will not edit final output):';
+          card.appendChild(hintLabel);
+
+          const input = document.createElement('input');
+          input.type = 'text';
+          input.placeholder = 'e.g., Timed 3 runs on local Docker (~15 s)';
+          input.value = cardKeepReason[claim.id];
+          input.addEventListener('input', () => {
+            const val = input.value;
+            cardKeepReason[claim.id] = val;
+            answers[claim.id] = {
+              claimId: claim.id,
+              claimText: claim.text,
+              resolution: 'waived',
+              answer: val.trim(),
+              updatedText: ''
+            };
+            evaluateGate();
+          });
+          card.appendChild(input);
+        } else if (mode === 'cut') {
+          const cutNote = document.createElement('div');
+          cutNote.className = 'meta';
+          cutNote.textContent = 'Sentence removed from final output. Pick Edit sentence or Keep as-is above to undo.';
+          card.appendChild(cutNote);
+        }
+
+        const errNote = document.createElement('div');
+        errNote.className = 'meta';
+        errNote.setAttribute('data-reason-for', claim.id);
+        errNote.textContent = (mode !== 'none' && st && !st.valid && st.reason) ? st.reason : '';
+        card.appendChild(errNote);
+
         resultsArea.appendChild(card);
       }
 
@@ -776,6 +867,20 @@ During testing, it was observed that the /api/v2/invoices/{id} endpoint allows a
       gateDetail.textContent = 'Tells: ' + report.tellsRemaining + ' | Bloat: ' + report.bloatRemaining + ' | Unsupported: ' + report.counts.unsupported + ' | Specifics: ' + (report.groundedSpecifics.passed ? 'PASS' : report.groundedSpecifics.detail);
       copyMdBtn.disabled = !report.passed;
       copyWordBtn.disabled = !report.passed;
+
+      if (report.claimStatuses) {
+        for (const [cid, st] of Object.entries(report.claimStatuses)) {
+          const pill = resultsArea.querySelector('[data-status-for="' + cid + '"]');
+          if (pill) {
+            pill.className = 'pill ' + (st.valid ? 'pass' : 'amber');
+            pill.textContent = st.valid ? 'Answered' : 'Needs answer';
+          }
+          const reasonEl = resultsArea.querySelector('[data-reason-for="' + cid + '"]');
+          if (reasonEl) {
+            reasonEl.textContent = (cardModes[cid] !== 'none' && !st.valid && st.reason) ? st.reason : '';
+          }
+        }
+      }
     }
 
     copyMdBtn.addEventListener('click', async () => {

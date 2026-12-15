@@ -106,6 +106,9 @@ test('local UI request handler serves HTML and analyzes drafts', async () => {
   assert.ok(home.body.includes('Answerable'));
   assert.ok(home.body.includes('editor-backdrop'));
   assert.ok(home.body.includes('finalBackdrop'));
+  assert.ok(home.body.includes('Edit sentence'));
+  assert.ok(home.body.includes('Keep as-is'));
+  assert.ok(home.body.includes('Cut sentence'));
   assert.ok(home.body.includes('renderBackdrop'));
 
   const res = await invokeUi('POST', '/api/analyze', {
@@ -229,4 +232,14 @@ test('applyResolutionsWithMap returns exact replacementRanges even for 1-charact
   assert.ok(range);
   assert.ok(range.start > draft.indexOf('file') + 4);
   assert.equal(result.patchedText.slice(range.start, range.end), 'f');
+
+  const invalidGate = evaluateShipGate(draft, analysis, [
+    { claimId: claim.id, claimText: claim.text, resolution: 'woven', answer: 'f', updatedText: 'f' },
+  ]);
+  assert.equal(invalidGate.claimStatuses?.[claim.id]?.valid, false);
+
+  const unchangedGate = evaluateShipGate(draft, analysis, [
+    { claimId: claim.id, claimText: claim.text, resolution: 'woven', answer: claim.text, updatedText: claim.text },
+  ]);
+  assert.equal(unchangedGate.claimStatuses?.[claim.id]?.valid, false);
 });

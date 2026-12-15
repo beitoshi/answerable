@@ -1,6 +1,7 @@
 import { runBloatScan } from './bloat-scanner.ts';
 import { extractAndTriageClaims } from './claims.ts';
 import { countWords, hashText } from './parser.ts';
+import { computeSuggestionPatch } from './patcher.ts';
 import type {
   AnalysisResult,
   ClaimResolution,
@@ -35,10 +36,23 @@ export async function analyzeDraft(text: string, options: AnalyzeOptions = {}): 
   });
 
   const claims = rawClaims.map((c) => {
+    const quickRewrites: Array<{ label: string; text: string }> = [];
+    for (const sug of c.suggestions) {
+      const patch = computeSuggestionPatch(c.text, sug);
+      if (
+        patch.action === 'replace' &&
+        patch.updatedText !== c.text &&
+        !sug.toLowerCase().startsWith('replace with')
+      ) {
+        quickRewrites.push({ label: sug, text: patch.updatedText });
+      }
+    }
+
     const cached = options.existingReceipt?.claims?.[c.id];
-    if (!cached) return c;
+    const withRewrites = { ...c, quickRewrites };
+    if (!cached) return withRewrites;
     return {
-      ...c,
+      ...withRewrites,
       cachedResolution: {
         claimId: c.id,
         claimText: c.text,
@@ -90,19 +104,35 @@ export function evaluateShipGate(
     resolutionById.set(r.claimId, r);
   }
 
+  const claimStatuses: Record<string, { valid: boolean; reason?: string }> = {};
+
   for (const claim of analysis.claims) {
     const res = resolutionById.get(claim.id) ?? claim.cachedResolution;
     if (!res) {
       counts.unsupported += 1;
+      claimStatuses[claim.id] = {
+        valid: false,
+        reason: 'Pick Edit sentence, Keep as-is, or Cut sentence.',
+      };
+      continue;
+    }
+    if (res.resolution === 'woven' && res.updatedText && res.updatedText.trim() === claim.text.trim()) {
+      counts.unsupported += 1;
+      claimStatuses[claim.id] = {
+        valid: false,
+        reason: 'Edit the sentence above or switch to Keep as-is.',
+      };
       continue;
     }
     if (!res.answer.startsWith('(cached')) {
-      const check = validateAnswer(res.answer, res.resolution);
+      const check = validateAnswer(res.updatedText || res.answer, res.resolution);
       if (!check.valid) {
         counts.unsupported += 1;
+        claimStatuses[claim.id] = { valid: false, reason: check.reason };
         continue;
       }
     }
+    claimStatuses[claim.id] = { valid: true };
     counts[res.resolution] += 1;
   }
 
@@ -123,6 +153,7 @@ export function evaluateShipGate(
     claimsTriaged: analysis.claims.length,
     counts,
     groundedSpecifics,
+    claimStatuses,
     receiptHash: passed ? hashText(text) : undefined,
   };
 }

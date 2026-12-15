@@ -43,6 +43,7 @@ export interface Claim {
   priority: number;
   question: string;
   suggestions: string[];
+  quickRewrites?: Array<{ label: string; text: string }>;
   line: number;
   diffMismatch?: boolean;
   cachedResolution?: ClaimResolution;
@@ -87,6 +88,7 @@ export interface ShipGateReport {
     passed: boolean;
     detail: string;
   };
+  claimStatuses?: Record<string, { valid: boolean; reason?: string }>;
   receiptHash?: string;
 }
 
