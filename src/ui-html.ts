@@ -5,7 +5,7 @@ export function renderWorkbenchHtml(): string {
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Answerable | Local Workbench</title>
-  <link rel="icon" type="image/svg+xml" href="/assets/icon.svg">
+  <link rel="icon" type="image/svg+xml" href="/assets/icon.svg?v=2">
   <style>
     :root {
       --bg: #F8F9FA;
@@ -63,7 +63,7 @@ export function renderWorkbenchHtml(): string {
       z-index: 10;
     }
     .brand { display: flex; align-items: center; gap: 12px; }
-    .brand img { width: 32px; height: 32px; border-radius: 8px; }
+    .brand img { width: 36px; height: 36px; display: block; }
     .brand h1 { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -0.02em; }
     .brand span { font-size: 12px; color: var(--muted); }
     .toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
@@ -294,7 +294,7 @@ export function renderWorkbenchHtml(): string {
 <body>
   <header>
     <div class="brand">
-      <img src="/assets/icon.svg" alt="Answerable">
+      <img src="/assets/icon.svg?v=2" alt="Answerable">
       <div>
         <h1>Answerable</h1>
         <span>100% local Paste-to-Word workbench</span>

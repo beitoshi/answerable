@@ -45,27 +45,31 @@ function sendJson(res: ServerResponse, status: number, data: unknown): void {
 
 export async function handleUiRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const url = req.url ?? '/';
+  const pathname = url.split('?')[0];
   const method = req.method ?? 'GET';
 
   try {
-    if (method === 'GET' && url === '/') {
+    if (method === 'GET' && pathname === '/') {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       res.end(renderWorkbenchHtml());
       return;
     }
 
-    if (method === 'GET' && url === '/assets/icon.svg') {
+    if (method === 'GET' && pathname === '/assets/icon.svg') {
       if (!existsSync(ICON_SVG_PATH)) {
         res.writeHead(404);
         res.end();
         return;
       }
-      res.writeHead(200, { 'content-type': 'image/svg+xml; charset=utf-8' });
+      res.writeHead(200, {
+        'content-type': 'image/svg+xml; charset=utf-8',
+        'cache-control': 'no-cache',
+      });
       res.end(readFileSync(ICON_SVG_PATH));
       return;
     }
 
-    if (method === 'GET' && url === '/assets/icon.jpg') {
+    if (method === 'GET' && pathname === '/assets/icon.jpg') {
       if (!existsSync(ICON_PATH)) {
         res.writeHead(404);
         res.end();
@@ -76,7 +80,7 @@ export async function handleUiRequest(req: IncomingMessage, res: ServerResponse)
       return;
     }
 
-    if (method === 'POST' && url === '/api/analyze') {
+    if (method === 'POST' && pathname === '/api/analyze') {
       const body = await readJsonBody<{ text: string; profile?: Profile; mode?: Mode }>(req);
       const analysis = await analyzeDraft(body.text ?? '', {
         profile: body.profile ?? 'finding',
@@ -86,7 +90,7 @@ export async function handleUiRequest(req: IncomingMessage, res: ServerResponse)
       return;
     }
 
-    if (method === 'POST' && url === '/api/apply-stage-a') {
+    if (method === 'POST' && pathname === '/api/apply-stage-a') {
       const body = await readJsonBody<{ text: string }>(req);
       const text = body.text ?? '';
       const tells = runTellScan(text);
@@ -96,7 +100,7 @@ export async function handleUiRequest(req: IncomingMessage, res: ServerResponse)
       return;
     }
 
-    if (method === 'POST' && url === '/api/gate') {
+    if (method === 'POST' && pathname === '/api/gate') {
       const body = await readJsonBody<{
         text: string;
         analysis: AnalysisResult;
