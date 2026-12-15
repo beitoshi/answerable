@@ -33,6 +33,9 @@ test('validateAnswer rejects AI boilerplate and empty answers', () => {
     'woven',
   );
   assert.equal(realAnswer.valid, true);
+
+  assert.equal(validateAnswer('', 'waived').valid, true);
+  assert.equal(validateAnswer('This robust holistic approach', 'waived').valid, false);
 });
 
 test('evaluateShipGate passes pentest finding once bloat is cut and claims are defended', async () => {

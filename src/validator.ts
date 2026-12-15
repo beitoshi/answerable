@@ -22,6 +22,20 @@ export function validateAnswer(answer: string, resolution: ResolutionType): Vali
     return { valid: true };
   }
 
+  if (resolution === 'waived') {
+    if (!trimmed) {
+      return { valid: true };
+    }
+    const waiveTells = runTellScan(trimmed);
+    if (waiveTells.length > 0) {
+      return {
+        valid: false,
+        reason: `Answer contains AI phrasing ("${waiveTells[0].match}"). Reply in plain words instead.`,
+      };
+    }
+    return { valid: true };
+  }
+
   if (!trimmed || trimmed.length < 3) {
     return { valid: false, reason: 'Answer is empty. Give a brief real detail or choose to cut the claim.' };
   }
@@ -32,13 +46,6 @@ export function validateAnswer(answer: string, resolution: ResolutionType): Vali
       valid: false,
       reason: `Answer contains AI phrasing ("${tells[0].match}"). Reply in plain words instead.`,
     };
-  }
-
-  if (resolution === 'waived') {
-    if (trimmed.length < 6) {
-      return { valid: false, reason: 'Add a short one-line reason to waive this claim.' };
-    }
-    return { valid: true };
   }
 
   if (!CONCRETE_SUBSTANCE_PATTERN.test(trimmed) && trimmed.split(/\s+/).length < 4) {

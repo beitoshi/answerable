@@ -764,12 +764,12 @@ During testing, it was observed that the /api/v2/invoices/{id} endpoint allows a
         } else if (mode === 'keep') {
           const hintLabel = document.createElement('div');
           hintLabel.className = 'meta';
-          hintLabel.textContent = 'Source or reason (audit check only, will not edit final output):';
+          hintLabel.textContent = 'Optional note or source (audit check only, will not edit final output):';
           card.appendChild(hintLabel);
 
           const input = document.createElement('input');
           input.type = 'text';
-          input.placeholder = 'e.g., Timed 3 runs on local Docker (~15 s)';
+          input.placeholder = 'Optional: e.g., Timed 3 runs on local Docker (~15 s)';
           input.value = cardKeepReason[claim.id];
           input.addEventListener('input', () => {
             const val = input.value;
