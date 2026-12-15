@@ -132,68 +132,109 @@ export function computeSuggestionPatch(claimText: string, suggestion: string): P
   };
 }
 
+export interface ReplacementRange {
+  start: number;
+  end: number;
+  text: string;
+}
+
 export interface PatchedDraftResult {
   patchedText: string;
   replacements: Record<string, string>;
+  replacementRanges: Record<string, ReplacementRange>;
+}
+
+interface PendingEdit {
+  claimId: string;
+  origStart: number;
+  origEnd: number;
+  nextText: string;
 }
 
 /**
- * Applies Stage B claim resolutions to the draft text and returns both the
- * updated text and a claimId -> replacementText map for UI highlighting.
+ * Applies Stage B claim resolutions to the draft text and returns the updated text
+ * plus exact character offsets (replacementRanges) for UI highlighting.
  */
 export function applyResolutionsWithMap(
   draftText: string,
   claims: Claim[],
   resolutions: ClaimResolution[],
 ): PatchedDraftResult {
-  let updated = draftText;
   const replacements: Record<string, string> = {};
+  const replacementRanges: Record<string, ReplacementRange> = {};
   const claimMap = new Map<string, Claim>();
   for (const c of claims) {
     claimMap.set(c.id, c);
   }
 
+  const pending: PendingEdit[] = [];
   for (const res of resolutions) {
     const claim = claimMap.get(res.claimId);
     const targetText = claim?.text ?? res.claimText;
-    if (!targetText || !updated.includes(targetText)) continue;
+    if (!targetText) continue;
+    const origStart = draftText.indexOf(targetText);
+    if (origStart === -1) continue;
+    const origEnd = origStart + targetText.length;
 
     if (res.resolution === 'recorded' || res.resolution === 'waived') {
       continue;
     }
 
+    let nextText: string | null = null;
     if (res.resolution === 'softened' && (!res.updatedText || !res.updatedText.trim())) {
-      updated = updated.replace(targetText, '');
-      replacements[res.claimId] = '';
-      continue;
-    }
-
-    if (res.updatedText && res.updatedText.trim() !== targetText.trim()) {
-      const nextText = res.updatedText.trim();
-      updated = updated.replace(targetText, nextText);
-      replacements[res.claimId] = nextText;
-      continue;
-    }
-
-    if (res.resolution === 'woven' && res.answer.trim()) {
+      nextText = '';
+    } else if (res.updatedText && res.updatedText.trim() !== targetText.trim()) {
+      nextText = res.updatedText.trim();
+    } else if (res.resolution === 'woven' && res.answer.trim()) {
       const patch = computeSuggestionPatch(targetText, res.answer);
       if (patch.action === 'cut') {
-        updated = updated.replace(targetText, '');
-        replacements[res.claimId] = '';
+        nextText = '';
       } else if (patch.action === 'replace' && patch.updatedText !== targetText) {
-        updated = updated.replace(targetText, patch.updatedText);
-        replacements[res.claimId] = patch.updatedText;
+        nextText = patch.updatedText;
       }
+    }
+
+    if (nextText !== null) {
+      pending.push({ claimId: res.claimId, origStart, origEnd, nextText });
     }
   }
 
-  const patchedText = updated
-    .replace(/[ \t]{2,}/g, ' ')
-    .replace(/[ \t]+\n/g, '\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
+  pending.sort((a, b) => a.origStart - b.origStart);
 
-  return { patchedText, replacements };
+  // Assemble sequentially so every recorded { start, end } is 100% exact
+  let out = '';
+  let cursor = 0;
+  for (const edit of pending) {
+    if (edit.origStart < cursor) continue; // skip overlapping
+    let prefix = draftText.slice(cursor, edit.origStart);
+    if (edit.nextText === '') {
+      // Avoid leaving double spaces when cutting a sentence
+      if (prefix.endsWith(' ') && draftText[edit.origEnd] === ' ') {
+        prefix = prefix.slice(0, -1);
+      }
+    }
+    out += prefix;
+    const start = out.length;
+    out += edit.nextText;
+    const end = out.length;
+    replacements[edit.claimId] = edit.nextText;
+    replacementRanges[edit.claimId] = { start, end, text: edit.nextText };
+    cursor = edit.origEnd;
+  }
+  out += draftText.slice(cursor);
+
+  // Trim only trailing whitespace so start offsets remain valid; trim leading whitespace and adjust offsets if needed
+  const leadingSpaces = out.length - out.trimStart().length;
+  const patchedText = out.trim();
+  if (leadingSpaces > 0) {
+    for (const key of Object.keys(replacementRanges)) {
+      const r = replacementRanges[key];
+      r.start = Math.max(0, r.start - leadingSpaces);
+      r.end = Math.max(0, r.end - leadingSpaces);
+    }
+  }
+
+  return { patchedText, replacements, replacementRanges };
 }
 
 /**

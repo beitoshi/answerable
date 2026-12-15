@@ -92,7 +92,7 @@ export async function handleUiRequest(req: IncomingMessage, res: ServerResponse)
         initialTellsCount?: number;
         initialBloatCount?: number;
       }>(req);
-      const { patchedText, replacements } = applyResolutionsWithMap(
+      const { patchedText, replacements, replacementRanges } = applyResolutionsWithMap(
         body.text ?? '',
         body.analysis?.claims ?? [],
         body.resolutions ?? [],
@@ -104,7 +104,7 @@ export async function handleUiRequest(req: IncomingMessage, res: ServerResponse)
         body.initialTellsCount,
         body.initialBloatCount,
       );
-      sendJson(res, 200, { ...report, patchedText, replacements });
+      sendJson(res, 200, { ...report, patchedText, replacements, replacementRanges });
       return;
     }
 

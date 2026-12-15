@@ -383,6 +383,7 @@ During testing, it was observed that the /api/v2/invoices/{id} endpoint allows a
     let currentAnalysis = null;
     let lastReport = null;
     let lastReplacements = {};
+    let lastReplacementRanges = {};
     let initialCounts = { tells: 0, bloat: 0 };
     let activeHighlightText = '';
     let activeClaimId = '';
@@ -404,16 +405,28 @@ During testing, it was observed that the /api/v2/invoices/{id} endpoint allows a
 
       const ranges = [];
       for (const item of passiveItems) {
+        if (typeof item.start === 'number' && typeof item.end === 'number') {
+          if (item.end > item.start && (!activeItem || item.start !== activeItem.start || item.end !== activeItem.end)) {
+            ranges.push({ start: item.start, end: item.end, cls: item.cls, active: false });
+          }
+          continue;
+        }
         if (!item.text) continue;
         const idx = text.indexOf(item.text);
         if (idx !== -1 && (!activeItem || item.text !== activeItem.text)) {
           ranges.push({ start: idx, end: idx + item.text.length, cls: item.cls, active: false });
         }
       }
-      if (activeItem && activeItem.text) {
-        const idx = text.indexOf(activeItem.text);
-        if (idx !== -1) {
-          ranges.push({ start: idx, end: idx + activeItem.text.length, cls: activeItem.cls, active: true });
+      if (activeItem) {
+        if (typeof activeItem.start === 'number' && typeof activeItem.end === 'number') {
+          if (activeItem.end > activeItem.start) {
+            ranges.push({ start: activeItem.start, end: activeItem.end, cls: activeItem.cls, active: true });
+          }
+        } else if (activeItem.text) {
+          const idx = text.indexOf(activeItem.text);
+          if (idx !== -1) {
+            ranges.push({ start: idx, end: idx + activeItem.text.length, cls: activeItem.cls, active: true });
+          }
         }
       }
 
@@ -469,21 +482,23 @@ During testing, it was observed that the /api/v2/invoices/{id} endpoint allows a
 
     function renderFinalBackdrop(scrollToActive = false) {
       const passiveItems = [];
-      for (const [cid, rep] of Object.entries(lastReplacements)) {
-        if (rep && cid !== activeClaimId) {
-          passiveItems.push({ text: rep, cls: 'hl-changed-passive' });
+      for (const [cid, range] of Object.entries(lastReplacementRanges)) {
+        if (range && range.end > range.start && cid !== activeClaimId) {
+          passiveItems.push({ start: range.start, end: range.end, text: range.text, cls: 'hl-changed-passive' });
         }
       }
       for (const c of (currentAnalysis?.claims || [])) {
-        if (!(c.id in lastReplacements) && c.id !== activeClaimId) {
+        if (!(c.id in lastReplacementRanges) && c.id !== activeClaimId) {
           passiveItems.push({ text: c.text, cls: 'hl-passive' });
         }
       }
 
       let activeItem = null;
-      if (activeClaimId && (activeClaimId in lastReplacements)) {
-        const rep = lastReplacements[activeClaimId];
-        if (rep) activeItem = { text: rep, cls: 'hl-changed-active' };
+      if (activeClaimId && (activeClaimId in lastReplacementRanges)) {
+        const range = lastReplacementRanges[activeClaimId];
+        if (range && range.end > range.start) {
+          activeItem = { start: range.start, end: range.end, text: range.text, cls: 'hl-changed-active' };
+        }
       } else if (activeHighlightText) {
         activeItem = { text: activeHighlightText, cls: 'hl-active' };
       }
@@ -748,6 +763,7 @@ During testing, it was observed that the /api/v2/invoices/{id} endpoint allows a
       const report = await res.json();
       lastReport = report;
       lastReplacements = report.replacements || {};
+      lastReplacementRanges = report.replacementRanges || {};
       if (typeof report.patchedText === 'string') {
         finalOutput.value = report.patchedText;
         const origWords = draftInput.value.trim() ? draftInput.value.trim().split(/\\s+/).length : 0;

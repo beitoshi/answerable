@@ -6,7 +6,7 @@ import { PassThrough } from 'node:stream';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import test from 'node:test';
 import { analyzeDraft, evaluateShipGate } from '../src/engine.ts';
-import { applyResolutionsToDraft } from '../src/patcher.ts';
+import { applyResolutionsToDraft, applyResolutionsWithMap } from '../src/patcher.ts';
 import { formatPrReceiptFooter, saveReceipt, verifyReceiptForText } from '../src/receipts.ts';
 import { handleUiRequest } from '../src/ui-server.ts';
 import { validateAnswer } from '../src/validator.ts';
@@ -208,4 +208,25 @@ test('applyResolutionsToDraft and /api/gate update final patchedText from Stage 
   ]);
   assert.ok(customPatched.includes('Confirmed ping -c1 callback; privilege escalation not tested.'));
   assert.equal(customPatched.includes('from here start exploitation/privilege escalation'), false);
+});
+
+test('applyResolutionsWithMap returns exact replacementRanges even for 1-character replacements', async () => {
+  const draft = "An EPUB's cover is saved with the file extension. Wait for the watcher scan (about 15 s).";
+  const analysis = await analyzeDraft(draft, { profile: 'finding' });
+  const claim = analysis.claims[0];
+  assert.ok(claim);
+
+  const result = applyResolutionsWithMap(draft, analysis.claims, [
+    {
+      claimId: claim.id,
+      claimText: claim.text,
+      resolution: 'woven',
+      answer: 'f',
+      updatedText: 'f',
+    },
+  ]);
+  const range = result.replacementRanges[claim.id];
+  assert.ok(range);
+  assert.ok(range.start > draft.indexOf('file') + 4);
+  assert.equal(result.patchedText.slice(range.start, range.end), 'f');
 });
