@@ -1,0 +1,10 @@
+extends: existence
+message: "Cut AI list-preface narration '%s' and let the list speak for itself."
+ignorecase: true
+nonword: true
+level: warning
+tokens:
+  - "\\bthe first (?:item|step|point|option|change|fix|recommendation)[^.!?\n]{1,90};[^.!?\n]{1,90}:?"
+  - ";\\s*the (?:rest|others|remaining(?: items| steps| ones)?) [a-z]+[^.!?\n]{0,80}:?"
+  - "\\b(?:here(?:'s| is) (?:a breakdown|how|what|why)|the following (?:steps|items|points|changes|recommendations)|below (?:is|are))[^:\n]{0,70}:"
+  - "\\bshort-term [^;.\n]{1,50};\\s*long-term [^.!?\n]{1,60}"

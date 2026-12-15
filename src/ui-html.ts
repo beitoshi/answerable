@@ -478,10 +478,10 @@ During testing, it was observed that the /api/v2/invoices/{id} endpoint allows a
           li.addEventListener('click', () => setActiveHighlight(b.sentence, true));
           ul.appendChild(li);
         }
-        for (const t of currentAnalysis.tells.slice(0, 6)) {
+        for (const t of currentAnalysis.tells.slice(0, 10)) {
           const li = document.createElement('li');
           li.className = 'flag-item';
-          li.textContent = '[' + t.category + '] "' + t.match + '"';
+          li.textContent = '[' + t.category + '] "' + t.match + '" — ' + t.message;
           li.addEventListener('mouseenter', () => setActiveHighlight(t.match, false));
           li.addEventListener('click', () => setActiveHighlight(t.match, true));
           ul.appendChild(li);
