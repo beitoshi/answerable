@@ -11,6 +11,7 @@ import { applyQuickToneFixes, runTellScan } from './vale-runner.ts';
 
 const THIS_DIR = dirname(fileURLToPath(import.meta.url));
 const ICON_PATH = join(THIS_DIR, '..', 'assets', 'icon.jpg');
+const ICON_SVG_PATH = join(THIS_DIR, '..', 'assets', 'icon.svg');
 const MAX_BODY_BYTES = 1_048_576;
 
 function readJsonBody<T>(req: IncomingMessage): Promise<T> {
@@ -50,6 +51,17 @@ export async function handleUiRequest(req: IncomingMessage, res: ServerResponse)
     if (method === 'GET' && url === '/') {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       res.end(renderWorkbenchHtml());
+      return;
+    }
+
+    if (method === 'GET' && url === '/assets/icon.svg') {
+      if (!existsSync(ICON_SVG_PATH)) {
+        res.writeHead(404);
+        res.end();
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'image/svg+xml; charset=utf-8' });
+      res.end(readFileSync(ICON_SVG_PATH));
       return;
     }
 

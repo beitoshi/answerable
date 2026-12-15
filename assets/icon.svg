@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+  <defs>
+    <mask id="cutout">
+      <rect width="64" height="64" fill="#FFFFFF" />
+      <rect x="2" y="24" width="38" height="38" rx="11" fill="#000000" />
+    </mask>
+  </defs>
+  <g mask="url(#cutout)">
+    <rect x="20" y="6" width="38" height="46" rx="8" fill="#F59E0B" />
+    <rect x="28" y="16" width="22" height="5" rx="2.5" fill="#FEF3C7" />
+    <rect x="28" y="25" width="15" height="5" rx="2.5" fill="#FEF3C7" />
+  </g>
+  <rect x="6" y="28" width="30" height="30" rx="8" fill="#2563EB" />
+  <path d="M14.5 43.5L19.5 48.5L28 38.5" stroke="#FFFFFF" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" />
+</svg>

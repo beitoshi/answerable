@@ -111,6 +111,10 @@ test('local UI request handler serves HTML and analyzes drafts', async () => {
   assert.ok(home.body.includes('Cut sentence'));
   assert.ok(home.body.includes('renderBackdrop'));
 
+  const svgIcon = await invokeUi('GET', '/assets/icon.svg');
+  assert.equal(svgIcon.status, 200);
+  assert.ok(svgIcon.body.includes('<svg'));
+
   const res = await invokeUi('POST', '/api/analyze', {
     text: "Let's delve into this robust change reducing latency by 40%.",
     profile: 'finding',

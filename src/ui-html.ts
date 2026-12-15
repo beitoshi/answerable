@@ -4,8 +4,8 @@ export function renderWorkbenchHtml(): string {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Answerable — Local Paste-to-Word Workbench</title>
-  <link rel="icon" type="image/jpeg" href="/assets/icon.jpg">
+  <title>Answerable | Local Workbench</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/icon.svg">
   <style>
     :root {
       --bg: #F8F9FA;
@@ -294,7 +294,7 @@ export function renderWorkbenchHtml(): string {
 <body>
   <header>
     <div class="brand">
-      <img src="/assets/icon.jpg" alt="Answerable">
+      <img src="/assets/icon.svg" alt="Answerable">
       <div>
         <h1>Answerable</h1>
         <span>100% local Paste-to-Word workbench</span>
