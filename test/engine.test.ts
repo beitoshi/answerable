@@ -104,6 +104,8 @@ test('local UI request handler serves HTML and analyzes drafts', async () => {
   const home = await invokeUi('GET', '/');
   assert.equal(home.status, 200);
   assert.ok(home.body.includes('Answerable'));
+  assert.ok(home.body.includes('editor-backdrop'));
+  assert.ok(home.body.includes('renderBackdrop'));
 
   const res = await invokeUi('POST', '/api/analyze', {
     text: "Let's delve into this robust change reducing latency by 40%.",

@@ -127,6 +127,57 @@ export function renderWorkbenchHtml(): string {
       font-size: 13px;
       line-height: 1.55;
     }
+    .editor-wrap {
+      position: relative;
+      width: 100%;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      overflow: hidden;
+    }
+    .editor-backdrop {
+      position: absolute;
+      inset: 0;
+      padding: 14px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 13px;
+      line-height: 1.55;
+      white-space: pre-wrap;
+      overflow-wrap: break-word;
+      word-break: break-word;
+      color: transparent;
+      pointer-events: none;
+      overflow: auto;
+    }
+    .editor-wrap textarea {
+      position: relative;
+      z-index: 1;
+      border: none;
+      border-radius: 0;
+      background: transparent;
+      display: block;
+      margin: 0;
+      outline: none;
+    }
+    .editor-backdrop mark {
+      color: transparent;
+      border-radius: 4px;
+      padding: 1px 0;
+    }
+    .editor-backdrop mark.hl-passive {
+      background: rgba(37, 99, 235, 0.14);
+    }
+    .editor-backdrop mark.hl-active {
+      background: rgba(245, 158, 11, 0.42);
+      border-bottom: 2px solid var(--amber);
+    }
+    [data-theme="dark"] .editor-backdrop mark.hl-passive {
+      background: rgba(96, 165, 250, 0.18);
+    }
+    [data-theme="dark"] .editor-backdrop mark.hl-active {
+      background: rgba(251, 191, 36, 0.34);
+      border-bottom: 2px solid var(--amber);
+    }
     .card {
       border: 1px solid var(--border);
       border-radius: 12px;
@@ -135,9 +186,16 @@ export function renderWorkbenchHtml(): string {
       display: flex;
       flex-direction: column;
       gap: 10px;
+      transition: box-shadow 0.15s ease, border-color 0.15s ease;
     }
     .card.amber { border-left: 4px solid var(--amber); background: var(--amber-bg); }
     .card.cobalt { border-left: 4px solid var(--cobalt); background: var(--cobalt-bg); }
+    .card.active-card {
+      border-color: var(--amber);
+      box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.25);
+    }
+    .flag-item { cursor: pointer; border-radius: 4px; padding: 1px 4px; }
+    .flag-item:hover { background: rgba(245, 158, 11, 0.18); }
     .pill {
       display: inline-block;
       padding: 3px 10px;
@@ -210,7 +268,10 @@ export function renderWorkbenchHtml(): string {
         <h2 class="panel-title">1. Paste Raw AI Output</h2>
         <span class="meta" id="wordStats">0 words</span>
       </div>
-      <textarea id="draftInput" placeholder="Paste AI-generated text here (runs strictly on localhost, nothing leaves your machine)..."></textarea>
+      <div class="editor-wrap">
+        <div id="editorBackdrop" class="editor-backdrop" aria-hidden="true"></div>
+        <textarea id="draftInput" placeholder="Paste AI-generated text here (runs strictly on localhost, nothing leaves your machine)..."></textarea>
+      </div>
       <div style="display:flex; gap:10px; justify-content:flex-end;">
         <button id="analyzeBtn" class="primary" type="button">Scan Tells, Bloat &amp; Claims</button>
       </div>
@@ -251,6 +312,7 @@ During testing, it was observed that the /api/v2/invoices/{id} endpoint allows a
     const SAMPLE_PR = \`Let's delve into our upgraded authentication security layer. It's not just a rate limiter, it's a paradigm shift in how we safeguard user accounts. This change introduces a robust distributed Redis rate limiter across all API endpoints, cutting brute-force login attempts by 95% with zero latency impact.\`;
 
     const draftInput = document.getElementById('draftInput');
+    const editorBackdrop = document.getElementById('editorBackdrop');
     const finalOutput = document.getElementById('finalOutput');
     const finalStats = document.getElementById('finalStats');
     const profileSelect = document.getElementById('profile');
@@ -264,23 +326,107 @@ During testing, it was observed that the /api/v2/invoices/{id} endpoint allows a
     let currentAnalysis = null;
     let lastReport = null;
     let initialCounts = { tells: 0, bloat: 0 };
+    let activeHighlightText = '';
     const answers = {};
+
+    function syncScroll() {
+      editorBackdrop.scrollTop = draftInput.scrollTop;
+      editorBackdrop.scrollLeft = draftInput.scrollLeft;
+    }
+
+    function renderBackdrop(scrollToActive = false) {
+      const text = draftInput.value;
+      editorBackdrop.textContent = '';
+      if (!text) return;
+
+      const ranges = [];
+      if (currentAnalysis && Array.isArray(currentAnalysis.claims)) {
+        for (const c of currentAnalysis.claims) {
+          if (!c.text) continue;
+          const idx = text.indexOf(c.text);
+          if (idx !== -1 && c.text !== activeHighlightText) {
+            ranges.push({ start: idx, end: idx + c.text.length, active: false });
+          }
+        }
+      }
+      if (activeHighlightText) {
+        const idx = text.indexOf(activeHighlightText);
+        if (idx !== -1) {
+          ranges.push({ start: idx, end: idx + activeHighlightText.length, active: true });
+        }
+      }
+
+      ranges.sort((a, b) => a.start - b.start || (a.active ? -1 : 1));
+      const cleanRanges = [];
+      let cursor = 0;
+      for (const r of ranges) {
+        if (r.start >= cursor) {
+          cleanRanges.push(r);
+          cursor = r.end;
+        } else if (r.active) {
+          while (cleanRanges.length > 0 && cleanRanges[cleanRanges.length - 1].end > r.start) {
+            cleanRanges.pop();
+          }
+          cleanRanges.push(r);
+          cursor = r.end;
+        }
+      }
+
+      let pos = 0;
+      let activeMark = null;
+      for (const r of cleanRanges) {
+        if (r.start > pos) {
+          editorBackdrop.appendChild(document.createTextNode(text.slice(pos, r.start)));
+        }
+        const mark = document.createElement('mark');
+        mark.className = r.active ? 'hl-active' : 'hl-passive';
+        mark.textContent = text.slice(r.start, r.end);
+        editorBackdrop.appendChild(mark);
+        if (r.active) activeMark = mark;
+        pos = r.end;
+      }
+      if (pos < text.length) {
+        editorBackdrop.appendChild(document.createTextNode(text.slice(pos)));
+      }
+      if (text.endsWith('\\n')) {
+        editorBackdrop.appendChild(document.createTextNode(' '));
+      }
+
+      syncScroll();
+      if (scrollToActive && activeMark) {
+        const targetTop = Math.max(0, activeMark.offsetTop - draftInput.clientHeight / 3);
+        draftInput.scrollTop = targetTop;
+        syncScroll();
+      }
+    }
+
+    function setActiveHighlight(text, scrollToActive = false) {
+      activeHighlightText = text || '';
+      renderBackdrop(scrollToActive);
+    }
 
     function updateWordCount() {
       const words = draftInput.value.trim() ? draftInput.value.trim().split(/\\s+/).length : 0;
       wordStats.textContent = words + ' words';
+      renderBackdrop(false);
     }
     draftInput.addEventListener('input', updateWordCount);
+    draftInput.addEventListener('scroll', syncScroll);
+    if (typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver(() => syncScroll()).observe(draftInput);
+    }
 
     document.getElementById('loadFinding').addEventListener('click', () => {
       profileSelect.value = 'finding';
       draftInput.value = SAMPLE_FINDING;
+      activeHighlightText = '';
       updateWordCount();
     });
 
     document.getElementById('loadPr').addEventListener('click', () => {
       profileSelect.value = 'pr';
       draftInput.value = SAMPLE_PR;
+      activeHighlightText = '';
       updateWordCount();
     });
 
@@ -302,8 +448,10 @@ During testing, it was observed that the /api/v2/invoices/{id} endpoint allows a
       if (!preserveInitial) {
         initialCounts = { tells: currentAnalysis.tells.length, bloat: currentAnalysis.bloat.length };
       }
+      activeHighlightText = currentAnalysis.claims[0]?.text || '';
       await evaluateGate();
       renderResults();
+      renderBackdrop(false);
     }
 
     document.getElementById('analyzeBtn').addEventListener('click', () => runAnalyze(false));
@@ -324,12 +472,18 @@ During testing, it was observed that the /api/v2/invoices/{id} endpoint allows a
         ul.className = 'flag-list';
         for (const b of currentAnalysis.bloat) {
           const li = document.createElement('li');
+          li.className = 'flag-item';
           li.textContent = '[Bloat] ' + b.match + ' — ' + b.message;
+          li.addEventListener('mouseenter', () => setActiveHighlight(b.sentence, false));
+          li.addEventListener('click', () => setActiveHighlight(b.sentence, true));
           ul.appendChild(li);
         }
         for (const t of currentAnalysis.tells.slice(0, 6)) {
           const li = document.createElement('li');
+          li.className = 'flag-item';
           li.textContent = '[' + t.category + '] "' + t.match + '"';
+          li.addEventListener('mouseenter', () => setActiveHighlight(t.match, false));
+          li.addEventListener('click', () => setActiveHighlight(t.match, true));
           ul.appendChild(li);
         }
         card.appendChild(ul);
@@ -355,7 +509,18 @@ During testing, it was observed that the /api/v2/invoices/{id} endpoint allows a
       // Stage B Claim Cards
       for (const claim of currentAnalysis.claims) {
         const card = document.createElement('div');
-        card.className = 'card cobalt';
+        card.className = 'card cobalt' + (activeHighlightText === claim.text ? ' active-card' : '');
+        const highlightThis = (scroll) => {
+          for (const el of resultsArea.querySelectorAll('.card.active-card')) {
+            el.classList.remove('active-card');
+          }
+          card.classList.add('active-card');
+          setActiveHighlight(claim.text, scroll);
+        };
+        card.addEventListener('mouseenter', () => highlightThis(false));
+        card.addEventListener('focusin', () => highlightThis(true));
+        card.addEventListener('click', () => highlightThis(true));
+
         const q = document.createElement('strong');
         q.textContent = claim.question;
         card.appendChild(q);
