@@ -178,15 +178,54 @@ export function renderWorkbenchHtml(): string {
       background: rgba(251, 191, 36, 0.34);
       border-bottom: 2px solid var(--amber);
     }
+    .results-list {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
     .card {
       border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 14px;
+      border-radius: 14px;
+      padding: 16px 18px;
       background: var(--surface-alt);
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 12px;
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.1);
       transition: box-shadow 0.15s ease, border-color 0.15s ease;
+    }
+    .card strong {
+      font-size: 14px;
+      line-height: 1.45;
+      color: var(--text);
+    }
+    .card-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+    }
+    .excerpt-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 12px;
+      line-height: 1.45;
+      color: var(--text);
+    }
+    .final-section {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      border-top: 1px solid var(--border);
+      padding-top: 16px;
+      margin-top: 4px;
     }
     .card.amber { border-left: 4px solid var(--amber); background: var(--amber-bg); }
     .card.cobalt { border-left: 4px solid var(--cobalt); background: var(--cobalt-bg); }
@@ -282,8 +321,8 @@ export function renderWorkbenchHtml(): string {
         <h2 class="panel-title">2. Flag &amp; Defend</h2>
         <span class="pill fail" id="gateBadge">Not scanned</span>
       </div>
-      <div id="resultsArea" class="meta">Paste a draft on the left and click "Scan Tells, Bloat &amp; Claims".</div>
-      <div style="display:flex; flex-direction:column; gap:6px;">
+      <div id="resultsArea" class="results-list meta">Paste a draft on the left and click "Scan Tells, Bloat &amp; Claims".</div>
+      <div class="final-section">
         <div class="panel-header">
           <h3 class="panel-title" style="font-size:14px;">3. Final Output (Ready for Word)</h3>
           <span class="meta" id="finalStats"></span>
@@ -507,7 +546,9 @@ During testing, it was observed that the /api/v2/invoices/{id} endpoint allows a
       }
 
       // Stage B Claim Cards
-      for (const claim of currentAnalysis.claims) {
+      const totalClaims = currentAnalysis.claims.length;
+      for (let idx = 0; idx < totalClaims; idx += 1) {
+        const claim = currentAnalysis.claims[idx];
         const card = document.createElement('div');
         card.className = 'card cobalt' + (activeHighlightText === claim.text ? ' active-card' : '');
         const highlightThis = (scroll) => {
@@ -521,13 +562,25 @@ During testing, it was observed that the /api/v2/invoices/{id} endpoint allows a
         card.addEventListener('focusin', () => highlightThis(true));
         card.addEventListener('click', () => highlightThis(true));
 
+        const metaRow = document.createElement('div');
+        metaRow.className = 'card-meta';
+        const label = document.createElement('span');
+        label.textContent = 'Claim ' + (idx + 1) + ' of ' + totalClaims;
+        const status = document.createElement('span');
+        const hasAnswer = Boolean(answers[claim.id]?.answer?.trim()) || answers[claim.id]?.resolution === 'softened';
+        status.className = 'pill ' + (hasAnswer ? 'pass' : 'amber');
+        status.textContent = hasAnswer ? 'Answered' : 'Needs answer';
+        metaRow.appendChild(label);
+        metaRow.appendChild(status);
+        card.appendChild(metaRow);
+
         const q = document.createElement('strong');
         q.textContent = claim.question;
         card.appendChild(q);
 
         const excerpt = document.createElement('div');
-        excerpt.className = 'meta';
-        excerpt.textContent = 'Flagged: "' + claim.text + '"';
+        excerpt.className = 'excerpt-box';
+        excerpt.textContent = '"' + claim.text + '"';
         card.appendChild(excerpt);
 
         const chips = document.createElement('div');
