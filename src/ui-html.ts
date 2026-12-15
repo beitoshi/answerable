@@ -171,12 +171,26 @@ export function renderWorkbenchHtml(): string {
       background: rgba(245, 158, 11, 0.42);
       border-bottom: 2px solid var(--amber);
     }
+    .editor-backdrop mark.hl-changed-passive {
+      background: rgba(16, 185, 129, 0.16);
+    }
+    .editor-backdrop mark.hl-changed-active {
+      background: rgba(16, 185, 129, 0.36);
+      border-bottom: 2px solid var(--emerald);
+    }
     [data-theme="dark"] .editor-backdrop mark.hl-passive {
       background: rgba(96, 165, 250, 0.18);
     }
     [data-theme="dark"] .editor-backdrop mark.hl-active {
       background: rgba(251, 191, 36, 0.34);
       border-bottom: 2px solid var(--amber);
+    }
+    [data-theme="dark"] .editor-backdrop mark.hl-changed-passive {
+      background: rgba(52, 211, 153, 0.18);
+    }
+    [data-theme="dark"] .editor-backdrop mark.hl-changed-active {
+      background: rgba(52, 211, 153, 0.34);
+      border-bottom: 2px solid var(--emerald);
     }
     .results-list {
       display: flex;
@@ -327,7 +341,10 @@ export function renderWorkbenchHtml(): string {
           <h3 class="panel-title" style="font-size:14px;">3. Final Output (Ready for Word)</h3>
           <span class="meta" id="finalStats"></span>
         </div>
-        <textarea id="finalOutput" style="min-height:180px;" placeholder="Your cleaned and defended text will appear here..."></textarea>
+        <div class="editor-wrap">
+          <div id="finalBackdrop" class="editor-backdrop" aria-hidden="true"></div>
+          <textarea id="finalOutput" style="min-height:180px;" placeholder="Your cleaned and defended text will appear here..."></textarea>
+        </div>
       </div>
       <div class="gate-bar">
         <span class="meta" id="gateDetail"></span>
@@ -353,6 +370,7 @@ During testing, it was observed that the /api/v2/invoices/{id} endpoint allows a
     const draftInput = document.getElementById('draftInput');
     const editorBackdrop = document.getElementById('editorBackdrop');
     const finalOutput = document.getElementById('finalOutput');
+    const finalBackdrop = document.getElementById('finalBackdrop');
     const finalStats = document.getElementById('finalStats');
     const profileSelect = document.getElementById('profile');
     const wordStats = document.getElementById('wordStats');
@@ -364,8 +382,10 @@ During testing, it was observed that the /api/v2/invoices/{id} endpoint allows a
 
     let currentAnalysis = null;
     let lastReport = null;
+    let lastReplacements = {};
     let initialCounts = { tells: 0, bloat: 0 };
     let activeHighlightText = '';
+    let activeClaimId = '';
     const answers = {};
 
     function syncScroll() {
@@ -373,25 +393,27 @@ During testing, it was observed that the /api/v2/invoices/{id} endpoint allows a
       editorBackdrop.scrollLeft = draftInput.scrollLeft;
     }
 
-    function renderBackdrop(scrollToActive = false) {
-      const text = draftInput.value;
-      editorBackdrop.textContent = '';
+    function syncFinalScroll() {
+      finalBackdrop.scrollTop = finalOutput.scrollTop;
+      finalBackdrop.scrollLeft = finalOutput.scrollLeft;
+    }
+
+    function applyHighlightRanges(textareaEl, backdropEl, text, passiveItems, activeItem, scrollToActive, syncFn) {
+      backdropEl.textContent = '';
       if (!text) return;
 
       const ranges = [];
-      if (currentAnalysis && Array.isArray(currentAnalysis.claims)) {
-        for (const c of currentAnalysis.claims) {
-          if (!c.text) continue;
-          const idx = text.indexOf(c.text);
-          if (idx !== -1 && c.text !== activeHighlightText) {
-            ranges.push({ start: idx, end: idx + c.text.length, active: false });
-          }
+      for (const item of passiveItems) {
+        if (!item.text) continue;
+        const idx = text.indexOf(item.text);
+        if (idx !== -1 && (!activeItem || item.text !== activeItem.text)) {
+          ranges.push({ start: idx, end: idx + item.text.length, cls: item.cls, active: false });
         }
       }
-      if (activeHighlightText) {
-        const idx = text.indexOf(activeHighlightText);
+      if (activeItem && activeItem.text) {
+        const idx = text.indexOf(activeItem.text);
         if (idx !== -1) {
-          ranges.push({ start: idx, end: idx + activeHighlightText.length, active: true });
+          ranges.push({ start: idx, end: idx + activeItem.text.length, cls: activeItem.cls, active: true });
         }
       }
 
@@ -415,33 +437,65 @@ During testing, it was observed that the /api/v2/invoices/{id} endpoint allows a
       let activeMark = null;
       for (const r of cleanRanges) {
         if (r.start > pos) {
-          editorBackdrop.appendChild(document.createTextNode(text.slice(pos, r.start)));
+          backdropEl.appendChild(document.createTextNode(text.slice(pos, r.start)));
         }
         const mark = document.createElement('mark');
-        mark.className = r.active ? 'hl-active' : 'hl-passive';
+        mark.className = r.cls;
         mark.textContent = text.slice(r.start, r.end);
-        editorBackdrop.appendChild(mark);
+        backdropEl.appendChild(mark);
         if (r.active) activeMark = mark;
         pos = r.end;
       }
       if (pos < text.length) {
-        editorBackdrop.appendChild(document.createTextNode(text.slice(pos)));
+        backdropEl.appendChild(document.createTextNode(text.slice(pos)));
       }
       if (text.endsWith('\\n')) {
-        editorBackdrop.appendChild(document.createTextNode(' '));
+        backdropEl.appendChild(document.createTextNode(' '));
       }
 
-      syncScroll();
+      syncFn();
       if (scrollToActive && activeMark) {
-        const targetTop = Math.max(0, activeMark.offsetTop - draftInput.clientHeight / 3);
-        draftInput.scrollTop = targetTop;
-        syncScroll();
+        const targetTop = Math.max(0, activeMark.offsetTop - textareaEl.clientHeight / 3);
+        textareaEl.scrollTop = targetTop;
+        syncFn();
       }
     }
 
-    function setActiveHighlight(text, scrollToActive = false) {
+    function renderBackdrop(scrollToActive = false) {
+      const passiveItems = (currentAnalysis?.claims || []).map((c) => ({ text: c.text, cls: 'hl-passive' }));
+      const activeItem = activeHighlightText ? { text: activeHighlightText, cls: 'hl-active' } : null;
+      applyHighlightRanges(draftInput, editorBackdrop, draftInput.value, passiveItems, activeItem, scrollToActive, syncScroll);
+    }
+
+    function renderFinalBackdrop(scrollToActive = false) {
+      const passiveItems = [];
+      for (const [cid, rep] of Object.entries(lastReplacements)) {
+        if (rep && cid !== activeClaimId) {
+          passiveItems.push({ text: rep, cls: 'hl-changed-passive' });
+        }
+      }
+      for (const c of (currentAnalysis?.claims || [])) {
+        if (!(c.id in lastReplacements) && c.id !== activeClaimId) {
+          passiveItems.push({ text: c.text, cls: 'hl-passive' });
+        }
+      }
+
+      let activeItem = null;
+      if (activeClaimId && (activeClaimId in lastReplacements)) {
+        const rep = lastReplacements[activeClaimId];
+        if (rep) activeItem = { text: rep, cls: 'hl-changed-active' };
+      } else if (activeHighlightText) {
+        activeItem = { text: activeHighlightText, cls: 'hl-active' };
+      }
+
+      applyHighlightRanges(finalOutput, finalBackdrop, finalOutput.value, passiveItems, activeItem, scrollToActive, syncFinalScroll);
+    }
+
+    function setActiveHighlight(text, scrollToActive = false, claimId = '') {
       activeHighlightText = text || '';
+      activeClaimId = claimId || '';
       renderBackdrop(scrollToActive);
+      renderFinalBackdrop(scrollToActive);
     }
 
     function updateWordCount() {
@@ -451,8 +505,11 @@ During testing, it was observed that the /api/v2/invoices/{id} endpoint allows a
     }
     draftInput.addEventListener('input', updateWordCount);
     draftInput.addEventListener('scroll', syncScroll);
+    finalOutput.addEventListener('input', () => renderFinalBackdrop(false));
+    finalOutput.addEventListener('scroll', syncFinalScroll);
     if (typeof ResizeObserver !== 'undefined') {
-      new ResizeObserver(() => syncScroll()).observe(draftInput);
+      new ResizeObserver(() => { syncScroll(); syncFinalScroll(); }).observe(draftInput);
+      new ResizeObserver(() => syncFinalScroll()).observe(finalOutput);
     }
 
     document.getElementById('loadFinding').addEventListener('click', () => {
@@ -488,9 +545,11 @@ During testing, it was observed that the /api/v2/invoices/{id} endpoint allows a
         initialCounts = { tells: currentAnalysis.tells.length, bloat: currentAnalysis.bloat.length };
       }
       activeHighlightText = currentAnalysis.claims[0]?.text || '';
+      activeClaimId = currentAnalysis.claims[0]?.id || '';
       await evaluateGate();
       renderResults();
       renderBackdrop(false);
+      renderFinalBackdrop(false);
     }
 
     document.getElementById('analyzeBtn').addEventListener('click', () => runAnalyze(false));
@@ -556,7 +615,7 @@ During testing, it was observed that the /api/v2/invoices/{id} endpoint allows a
             el.classList.remove('active-card');
           }
           card.classList.add('active-card');
-          setActiveHighlight(claim.text, scroll);
+          setActiveHighlight(claim.text, scroll, claim.id);
         };
         card.addEventListener('mouseenter', () => highlightThis(false));
         card.addEventListener('focusin', () => highlightThis(true));
@@ -688,11 +747,13 @@ During testing, it was observed that the /api/v2/invoices/{id} endpoint allows a
       });
       const report = await res.json();
       lastReport = report;
+      lastReplacements = report.replacements || {};
       if (typeof report.patchedText === 'string') {
         finalOutput.value = report.patchedText;
         const origWords = draftInput.value.trim() ? draftInput.value.trim().split(/\\s+/).length : 0;
         const finalWords = report.patchedText.trim() ? report.patchedText.trim().split(/\\s+/).length : 0;
         finalStats.textContent = origWords + ' -> ' + finalWords + ' words';
+        renderFinalBackdrop(true);
       }
       gateBadge.className = 'pill ' + (report.passed ? 'pass' : 'fail');
       gateBadge.textContent = report.passed ? 'Ship Gate: PASS' : 'Ship Gate: FAIL';

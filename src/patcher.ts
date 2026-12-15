@@ -132,16 +132,22 @@ export function computeSuggestionPatch(claimText: string, suggestion: string): P
   };
 }
 
+export interface PatchedDraftResult {
+  patchedText: string;
+  replacements: Record<string, string>;
+}
+
 /**
- * Applies Stage B claim resolutions to the draft text so Copy for Word / Copy Markdown
- * reflects every cut, narrowed claim, and user adjustment.
+ * Applies Stage B claim resolutions to the draft text and returns both the
+ * updated text and a claimId -> replacementText map for UI highlighting.
  */
-export function applyResolutionsToDraft(
+export function applyResolutionsWithMap(
   draftText: string,
   claims: Claim[],
   resolutions: ClaimResolution[],
-): string {
+): PatchedDraftResult {
   let updated = draftText;
+  const replacements: Record<string, string> = {};
   const claimMap = new Map<string, Claim>();
   for (const c of claims) {
     claimMap.set(c.id, c);
@@ -158,11 +164,14 @@ export function applyResolutionsToDraft(
 
     if (res.resolution === 'softened' && (!res.updatedText || !res.updatedText.trim())) {
       updated = updated.replace(targetText, '');
+      replacements[res.claimId] = '';
       continue;
     }
 
     if (res.updatedText && res.updatedText.trim() !== targetText.trim()) {
-      updated = updated.replace(targetText, res.updatedText.trim());
+      const nextText = res.updatedText.trim();
+      updated = updated.replace(targetText, nextText);
+      replacements[res.claimId] = nextText;
       continue;
     }
 
@@ -170,15 +179,31 @@ export function applyResolutionsToDraft(
       const patch = computeSuggestionPatch(targetText, res.answer);
       if (patch.action === 'cut') {
         updated = updated.replace(targetText, '');
+        replacements[res.claimId] = '';
       } else if (patch.action === 'replace' && patch.updatedText !== targetText) {
         updated = updated.replace(targetText, patch.updatedText);
+        replacements[res.claimId] = patch.updatedText;
       }
     }
   }
 
-  return updated
+  const patchedText = updated
     .replace(/[ \t]{2,}/g, ' ')
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+
+  return { patchedText, replacements };
+}
+
+/**
+ * Applies Stage B claim resolutions to the draft text so Copy for Word / Copy Markdown
+ * reflects every cut, narrowed claim, and user adjustment.
+ */
+export function applyResolutionsToDraft(
+  draftText: string,
+  claims: Claim[],
+  resolutions: ClaimResolution[],
+): string {
+  return applyResolutionsWithMap(draftText, claims, resolutions).patchedText;
 }

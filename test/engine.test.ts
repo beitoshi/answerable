@@ -105,6 +105,7 @@ test('local UI request handler serves HTML and analyzes drafts', async () => {
   assert.equal(home.status, 200);
   assert.ok(home.body.includes('Answerable'));
   assert.ok(home.body.includes('editor-backdrop'));
+  assert.ok(home.body.includes('finalBackdrop'));
   assert.ok(home.body.includes('renderBackdrop'));
 
   const res = await invokeUi('POST', '/api/analyze', {
@@ -185,11 +186,16 @@ test('applyResolutionsToDraft and /api/gate update final patchedText from Stage 
     resolutions,
   });
   assert.equal(gateRes.status, 200);
-  const gateData = JSON.parse(gateRes.body) as { passed: boolean; patchedText: string };
+  const gateData = JSON.parse(gateRes.body) as {
+    passed: boolean;
+    patchedText: string;
+    replacements: Record<string, string>;
+  };
   assert.equal(gateData.passed, true);
   assert.notEqual(gateData.patchedText, h1Finding);
   assert.ok(gateData.patchedText.includes('inferred from observed behavior'));
   assert.ok(gateData.patchedText.includes('further exploitation or privilege escalation was not tested'));
+  assert.ok(gateData.replacements[cveClaim.id]?.includes('inferred from observed behavior'));
 
   const customPatched = applyResolutionsToDraft(h1Finding, analysis.claims, [
     {
