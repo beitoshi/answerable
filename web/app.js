@@ -11,6 +11,95 @@ During testing, it was observed that the /api/v2/invoices/{id} endpoint allows a
 
 const SAMPLE_PR = `Let's delve into our upgraded authentication security layer. It's not just a rate limiter, it's a paradigm shift in how we safeguard user accounts. This change introduces a robust distributed Redis rate limiter across all API endpoints, cutting brute-force login attempts by 95% with zero latency impact.`;
 
+const SAMPLE_ADVISORY = `<!--
+Affected versions: <= 2.4.1 (present since 2019; tested on 2.4.1)
+Severity:          High. CVSS 3.1: AV:L/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:N (7.1)
+CWE:               CWE-78 (OS Command Injection)
+-->
+
+### Summary
+
+Opening a crafted project file triggers \`docbuild\` with an unescaped \`%\`
+filename placeholder in \`plugins/render.conf\`.  Unlike the other bundled
+plugins, this configuration passes the raw file path to the shell command
+without escaping.
+
+### Details
+
+- \`plugins/render.conf\` (around lines 410-415) sets \`cmd=docbuild --in %\`.
+  The file has not been changed since 2019.
+- Commit \`7b4d2c91a\` fixed path escaping in the preview plugin, but the
+  render plugin still uses raw \`%\`.
+
+### Proof of concept
+
+\`\`\`sh
+printf 'title: demo\\n' > 'x;id>OWNED;.doc'
+docbuild --open 'x;id>OWNED;.doc'
+\`\`\`
+
+### Impact
+
+Arbitrary shell command execution as the current user when opening a crafted
+filename from an untrusted repository or archive.
+
+## Disclosure
+
+AI assistance was used in finding this issue.  I manually reviewed the finding
+and personally reproduced the steps above on docbuild 2.4.1 before submitting.`;
+
+const DRAFT_STORAGE_KEY = 'answerable-workbench-draft-v1';
+let draftSaveTimer = null;
+
+function saveDraftToStorage() {
+  try {
+    const text = draftInput.value;
+    if (!text.trim()) {
+      localStorage.removeItem(DRAFT_STORAGE_KEY);
+      return;
+    }
+    localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify({
+      draft: text,
+      profile: profileSelect.value,
+      mode: modeSelect.value,
+      savedAt: Date.now()
+    }));
+  } catch {
+    // Ignore storage quota or private-mode failures
+  }
+}
+
+function scheduleSaveDraft() {
+  clearTimeout(draftSaveTimer);
+  draftSaveTimer = setTimeout(saveDraftToStorage, 300);
+}
+
+function clearSavedDraft() {
+  clearTimeout(draftSaveTimer);
+  try {
+    localStorage.removeItem(DRAFT_STORAGE_KEY);
+  } catch {
+    // Ignore storage failures
+  }
+}
+
+function restoreSavedDraft() {
+  try {
+    const raw = localStorage.getItem(DRAFT_STORAGE_KEY);
+    if (!raw) return;
+    const saved = JSON.parse(raw);
+    if (!saved || typeof saved.draft !== 'string' || !saved.draft.trim()) return;
+    draftInput.value = saved.draft;
+    if (saved.profile) profileSelect.value = saved.profile;
+    if (saved.mode) modeSelect.value = saved.mode;
+    originalSnapshot = saved.draft;
+    updateWordCount();
+    resultsArea.textContent = 'Restored your last local draft from browser storage. Click "Scan Tells, Bloat & Claims" to continue, or Clear to start fresh.';
+  } catch {
+    // Ignore malformed saved state
+  }
+}
+
 const draftInput = document.getElementById('draftInput');
 const editorBackdrop = document.getElementById('editorBackdrop');
 const finalOutput = document.getElementById('finalOutput');
@@ -384,7 +473,12 @@ function updateWordCount() {
   renderBackdrop(false);
 }
 
-draftInput.addEventListener('input', updateWordCount);
+draftInput.addEventListener('input', () => {
+  updateWordCount();
+  scheduleSaveDraft();
+});
+profileSelect.addEventListener('change', scheduleSaveDraft);
+modeSelect.addEventListener('change', scheduleSaveDraft);
 draftInput.addEventListener('scroll', syncScroll);
 finalOutput.addEventListener('input', () => {
   hasManualFinalEdit = true;
@@ -409,6 +503,7 @@ draftInput.addEventListener('keydown', (e) => {
 clearBtn.addEventListener('click', () => {
   draftInput.value = '';
   originalSnapshot = '';
+  clearSavedDraft();
   updateWordCount();
   resetDraftState();
 });
@@ -420,12 +515,16 @@ sampleSelect.addEventListener('change', () => {
   if (choice === 'finding') {
     profileSelect.value = 'finding';
     draftInput.value = SAMPLE_FINDING;
+  } else if (choice === 'advisory') {
+    profileSelect.value = 'finding';
+    draftInput.value = SAMPLE_ADVISORY;
   } else if (choice === 'pr') {
     profileSelect.value = 'pr';
     draftInput.value = SAMPLE_PR;
   }
   originalSnapshot = draftInput.value;
   updateWordCount();
+  saveDraftToStorage();
   sampleSelect.value = '';
 });
 
@@ -527,6 +626,7 @@ function renderResults() {
         hasManualFinalEdit = false;
         manualEditNotice.hidden = true;
         updateWordCount();
+        saveDraftToStorage();
         await runAnalyze(true);
       });
       headerBtns.appendChild(undoBtn);
@@ -548,6 +648,7 @@ function renderResults() {
           hasManualFinalEdit = false;
           manualEditNotice.hidden = true;
           updateWordCount();
+          saveDraftToStorage();
           await runAnalyze(true);
         } catch (err) {
           showError(err instanceof Error ? err.message : 'Failed to apply fixes.');
@@ -998,6 +1099,7 @@ saveSettingsBtn.addEventListener('click', async () => {
 
 // Boot
 initTheme();
+restoreSavedDraft();
 if (IS_STATIC_MODE) {
   updateEnginePill({ isLocal: true, privacyLabel: '100% Local (In-Browser)' });
 } else {

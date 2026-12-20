@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { runBloatScan } from '../src/bloat-scanner.ts';
 import { applyQuickToneFixes, parseValeYaml, runTellScan } from '../src/vale-runner.ts';
+import { applySingleStageAFix } from '../src/vale-core.ts';
 
 test('parseValeYaml parses existence rules cleanly', () => {
   const rule = parseValeYaml(
@@ -68,4 +69,36 @@ test('runTellScan flags AI list-preface narration, semicolon split formulas, and
   const cleaned = applyQuickToneFixes(sample, tells, []);
   assert.equal(cleaned.text.includes('The first item closes the vulnerability'), false);
   assert.ok(cleaned.text.includes('- Upgrade Ghostscript.'));
+});
+
+test('applyQuickToneFixes clears bloated IDOR sample in a single pass and preserves real claims', () => {
+  const sampleFinding = `**High Severity (CVSS 8.6): Insecure Direct Object Reference (IDOR) Vulnerability**
+
+In today's fast-paced digital landscape, access control is paramount to safeguarding sensitive customer data. Insecure Direct Object Reference (IDOR) is a critical broken access control vulnerability listed in the OWASP Top 10 that occurs when an application provides direct access to objects based on user-supplied input without proper authorization checks. This allows malicious actors to bypass authorization and access resources directly, potentially leading to catastrophic data breaches, regulatory fines under GDPR and HIPAA, and severe reputational damage.
+
+During testing, it was observed that the /api/v2/invoices/{id} endpoint allows any unauthenticated attacker to enumerate and download all customer invoices across the entire platform by incrementing the numeric ID parameter. Furthermore, an attacker could leverage this flaw to modify or delete financial records at scale.
+
+**Remediation:** Organizations should adopt a robust, holistic defense-in-depth security posture. Implement strict role-based access control (RBAC), migrate all identifiers to UUIDv4, deploy a Web Application Firewall (WAF) with custom anomaly detection rules, conduct regular security awareness training, and perform quarterly penetration tests.`;
+
+  const tells = runTellScan(sampleFinding);
+  const bloat = runBloatScan(sampleFinding);
+  const fixed = applyQuickToneFixes(sampleFinding, tells, bloat);
+
+  const remainingTells = runTellScan(fixed.text);
+  const remainingBloat = runBloatScan(fixed.text);
+  assert.equal(remainingTells.length, 0, `Remaining tells: ${JSON.stringify(remainingTells)}`);
+  assert.equal(remainingBloat.length, 0, `Remaining bloat: ${JSON.stringify(remainingBloat)}`);
+  assert.ok(
+    fixed.text.includes('An attacker could use this flaw to modify or delete financial records at scale.'),
+    `Unexpected fixed text: ${fixed.text}`,
+  );
+});
+
+test('applySingleStageAFix strips trailing-comma formal transition and capitalizes next word', () => {
+  const res = applySingleStageAFix('Furthermore, an attacker could read records.', {
+    kind: 'tell',
+    match: 'Furthermore,',
+  });
+  assert.equal(res.removedCount, 1);
+  assert.equal(res.text, 'An attacker could read records.');
 });
