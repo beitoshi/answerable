@@ -1,22 +1,43 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { maskNonProse, offsetToLineCol } from './parser.ts';
-import type { BloatMatch, TellMatch } from './types.ts';
+import type { AnswerableConfig } from './config.ts';
+import {
+  isRuleIgnoredAtLine,
+  maskNonProse,
+  offsetToLineCol,
+  parseIgnoreDirectives,
+} from './parser.ts';
+import type { BloatMatch, Profile, TellMatch } from './types.ts';
+
+export type ValeRuleKind = 'existence' | 'substitution' | 'occurrence' | 'repetition';
 
 export interface ValeRule {
   name: string;
-  extends: 'existence' | 'substitution';
+  extends: ValeRuleKind;
   message: string;
   level: string;
   ignorecase: boolean;
   nonword: boolean;
+  alpha: boolean;
+  token?: string;
+  max: number;
+  scope: 'document' | 'paragraph' | 'sentence';
   tokens: string[];
+  raw: string[];
+  exceptions: string[];
   swap: Record<string, string>;
+}
+
+export interface TellScanOptions {
+  rulesDir?: string;
+  profile?: Profile;
+  config?: AnswerableConfig;
 }
 
 const THIS_DIR = dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_AI_TELLS_DIR = join(THIS_DIR, '..', 'rules', 'ai-tells');
+export const DEFAULT_AI_TELLS_COMMITS_DIR = join(THIS_DIR, '..', 'rules', 'ai-tells-commits');
 export const DEFAULT_BLOAT_DIR = join(THIS_DIR, '..', 'rules', 'bloat');
 
 function unquoteYaml(raw: string): string {
@@ -31,7 +52,8 @@ function unquoteYaml(raw: string): string {
 }
 
 /**
- * Lightweight native parser for the declarative Vale YAML rule subset (existence + substitution).
+ * Lightweight native parser for the declarative Vale YAML rule subset:
+ * existence, substitution, occurrence, and repetition.
  */
 export function parseValeYaml(yamlContent: string, ruleName: string): ValeRule {
   const rule: ValeRule = {
@@ -41,18 +63,26 @@ export function parseValeYaml(yamlContent: string, ruleName: string): ValeRule {
     level: 'warning',
     ignorecase: false,
     nonword: false,
+    alpha: false,
+    max: 1,
+    scope: 'document',
     tokens: [],
+    raw: [],
+    exceptions: [],
     swap: {},
   };
 
-  let section: 'none' | 'tokens' | 'swap' = 'none';
+  let section: 'none' | 'tokens' | 'raw' | 'exceptions' | 'swap' = 'none';
 
   for (const rawLine of yamlContent.split(/\r?\n/)) {
     const trimmed = rawLine.trim();
     if (!trimmed || trimmed.startsWith('#')) continue;
 
-    if (section === 'tokens' && trimmed.startsWith('- ')) {
-      rule.tokens.push(unquoteYaml(trimmed.slice(2)));
+    if (
+      (section === 'tokens' || section === 'raw' || section === 'exceptions') &&
+      trimmed.startsWith('- ')
+    ) {
+      rule[section].push(unquoteYaml(trimmed.slice(2)));
       continue;
     }
 
@@ -72,7 +102,15 @@ export function parseValeYaml(yamlContent: string, ruleName: string): ValeRule {
     const val = trimmed.slice(colonIdx + 1).trim();
 
     if (key === 'extends') {
-      rule.extends = val === 'substitution' ? 'substitution' : 'existence';
+      if (
+        val === 'substitution' ||
+        val === 'occurrence' ||
+        val === 'repetition'
+      ) {
+        rule.extends = val;
+      } else {
+        rule.extends = 'existence';
+      }
     } else if (key === 'message') {
       rule.message = unquoteYaml(val);
     } else if (key === 'level') {
@@ -81,8 +119,23 @@ export function parseValeYaml(yamlContent: string, ruleName: string): ValeRule {
       rule.ignorecase = val === 'true';
     } else if (key === 'nonword') {
       rule.nonword = val === 'true';
+    } else if (key === 'alpha') {
+      rule.alpha = val === 'true';
+    } else if (key === 'token') {
+      rule.token = unquoteYaml(val);
+    } else if (key === 'max') {
+      const n = Number(val);
+      if (Number.isFinite(n) && n >= 0) rule.max = n;
+    } else if (key === 'scope') {
+      const sc = unquoteYaml(val).toLowerCase();
+      if (sc === 'paragraph' || sc === 'sentence') rule.scope = sc;
+      else rule.scope = 'document';
     } else if (key === 'tokens') {
       section = 'tokens';
+    } else if (key === 'raw') {
+      section = 'raw';
+    } else if (key === 'exceptions') {
+      section = 'exceptions';
     } else if (key === 'swap') {
       section = 'swap';
     }
@@ -92,6 +145,7 @@ export function parseValeYaml(yamlContent: string, ruleName: string): ValeRule {
 }
 
 export function loadRulesFromDir(dirPath: string): ValeRule[] {
+  if (!existsSync(dirPath)) return [];
   const entries = readdirSync(dirPath, { withFileTypes: true });
   const rules: ValeRule[] = [];
   for (const entry of entries) {
@@ -103,52 +157,201 @@ export function loadRulesFromDir(dirPath: string): ValeRule[] {
   return rules;
 }
 
-function compileTokenRegex(token: string, rule: ValeRule): RegExp {
-  const flags = rule.ignorecase ? 'gi' : 'g';
-  if (rule.nonword) {
-    return new RegExp(token, flags);
+function normalizeInlineFlags(pattern: string, ignorecase: boolean): { body: string; flags: string } {
+  let body = pattern;
+  let flagI = ignorecase;
+  let flagM = false;
+
+  const inlineFlagMatch = body.match(/^\(\?([im]+)\)/);
+  if (inlineFlagMatch) {
+    if (inlineFlagMatch[1].includes('i')) flagI = true;
+    if (inlineFlagMatch[1].includes('m')) flagM = true;
+    body = body.slice(inlineFlagMatch[0].length);
   }
-  const prefix = /^[A-Za-z0-9_]/.test(token) ? '\\b' : '';
-  const suffix = /[A-Za-z0-9_]$/.test(token) ? '\\b' : '';
-  return new RegExp(`${prefix}(?:${token})${suffix}`, flags);
+
+  let flags = 'g';
+  if (flagI) flags += 'i';
+  if (flagM) flags += 'm';
+  return { body, flags };
+}
+
+function compileTokenRegex(token: string, rule: ValeRule, rawMode = false): RegExp {
+  const { body: normalized, flags } = normalizeInlineFlags(token, rule.ignorecase);
+  if (rule.nonword || rawMode) {
+    return new RegExp(normalized, flags);
+  }
+  const prefix = /^[A-Za-z0-9_]/.test(normalized) ? '\\b' : '';
+  const suffix = /[A-Za-z0-9_]$/.test(normalized) ? '\\b' : '';
+  return new RegExp(`${prefix}(?:${normalized})${suffix}`, flags);
 }
 
 function categoryForRule(ruleName: string): TellMatch['category'] {
   const lower = ruleName.toLowerCase();
   if (lower.includes('contrast') || lower.includes('formula')) return 'formula';
-  if (lower.includes('filler') || lower.includes('transition')) return 'filler';
-  if (lower.includes('leadin') || lower.includes('signpost') || lower.includes('structure')) {
+  if (lower.includes('filler') || lower.includes('transition') || lower.includes('sycophancy')) {
+    return 'filler';
+  }
+  if (
+    lower.includes('leadin') ||
+    lower.includes('signpost') ||
+    lower.includes('structure') ||
+    lower.includes('overuse') ||
+    lower.includes('repetition')
+  ) {
     return 'structure';
   }
   return 'vocabulary';
 }
 
-export function runTellScan(text: string, rulesDir: string = DEFAULT_AI_TELLS_DIR): TellMatch[] {
+function isRuleDisabled(ruleId: string, ruleName: string, disabledSet: Set<string>): boolean {
+  return (
+    disabledSet.has(ruleId.toLowerCase()) ||
+    disabledSet.has(ruleName.toLowerCase())
+  );
+}
+
+function preserveCase(source: string, replacement: string): string {
+  if (!source || !replacement) return replacement;
+  if (source[0] === source[0].toUpperCase() && source[0] !== source[0].toLowerCase()) {
+    return replacement[0].toUpperCase() + replacement.slice(1);
+  }
+  return replacement;
+}
+
+export function runTellScan(
+  text: string,
+  rulesDirOrOptions?: string | TellScanOptions,
+): TellMatch[] {
+  const opts: TellScanOptions =
+    typeof rulesDirOrOptions === 'string'
+      ? { rulesDir: rulesDirOrOptions }
+      : (rulesDirOrOptions ?? {});
+
+  const config = opts.config ?? {};
+  const disabledSet = new Set((config.disabledRules ?? []).map((r) => r.toLowerCase()));
+  const acceptSet = new Set((config.acceptVocab ?? []).map((w) => w.toLowerCase()));
+  const directives = parseIgnoreDirectives(text);
   const doc = maskNonProse(text);
-  const rules = loadRulesFromDir(rulesDir);
+
+  const dirsToLoad: string[] = [opts.rulesDir ?? DEFAULT_AI_TELLS_DIR];
+  if (!opts.rulesDir && (opts.profile === 'commit' || opts.profile === 'pr')) {
+    dirsToLoad.push(DEFAULT_AI_TELLS_COMMITS_DIR);
+  }
+  if (config.extraRulesDir) {
+    dirsToLoad.push(config.extraRulesDir);
+  }
+
+  const rules: ValeRule[] = [];
+  for (const dir of dirsToLoad) {
+    rules.push(...loadRulesFromDir(dir));
+  }
+
   const matches: TellMatch[] = [];
 
   for (const rule of rules) {
-    const patterns = rule.extends === 'substitution' ? Object.keys(rule.swap) : rule.tokens;
-    for (const token of patterns) {
+    const ruleId = `ai-tells.${rule.name}`;
+    if (isRuleDisabled(ruleId, rule.name, disabledSet)) continue;
+
+    const exceptionSet = new Set(rule.exceptions.map((e) => e.toLowerCase()));
+
+    if (rule.extends === 'occurrence') {
+      if (!rule.token) continue;
       let regex: RegExp;
       try {
-        regex = compileTokenRegex(token, rule);
+        regex = compileTokenRegex(rule.token, rule);
+      } catch {
+        continue;
+      }
+      const found = [...doc.masked.matchAll(regex)];
+      if (found.length > rule.max) {
+        for (const m of found) {
+          const offset = m.index ?? 0;
+          const matchedText = doc.original.slice(offset, offset + m[0].length);
+          const pos = offsetToLineCol(doc.lineStarts, offset);
+          if (isRuleIgnoredAtLine(directives, pos.line, ruleId)) continue;
+          matches.push({
+            rule: ruleId,
+            category: categoryForRule(rule.name),
+            match: matchedText,
+            message: rule.message.replace('%s', matchedText),
+            line: pos.line,
+            column: pos.column,
+            offset,
+            length: matchedText.length,
+          });
+        }
+      }
+      continue;
+    }
+
+    if (rule.extends === 'repetition') {
+      const pattern = rule.alpha
+        ? /\b([A-Za-z]{2,})[ \t]+\1\b/gi
+        : /\b(\S+)[ \t]+\1\b/gi;
+      for (const m of doc.masked.matchAll(pattern)) {
+        const offset = m.index ?? 0;
+        const matchedText = doc.original.slice(offset, offset + m[0].length);
+        const repeatedWord = m[1];
+        if (exceptionSet.has(repeatedWord.toLowerCase())) continue;
+        if (acceptSet.has(repeatedWord.toLowerCase())) continue;
+        const pos = offsetToLineCol(doc.lineStarts, offset);
+        if (isRuleIgnoredAtLine(directives, pos.line, ruleId)) continue;
+        matches.push({
+          rule: ruleId,
+          category: 'structure',
+          match: matchedText,
+          message: rule.message.replace('%s', repeatedWord),
+          suggestion: repeatedWord,
+          line: pos.line,
+          column: pos.column,
+          offset,
+          length: matchedText.length,
+        });
+      }
+      continue;
+    }
+
+    const tokenList: Array<{ pattern: string; rawMode: boolean }> =
+      rule.extends === 'substitution'
+        ? Object.keys(rule.swap).map((p) => ({ pattern: p, rawMode: false }))
+        : [
+            ...rule.tokens.map((p) => ({ pattern: p, rawMode: false })),
+            ...rule.raw.map((p) => ({ pattern: p, rawMode: true })),
+          ];
+
+    for (const item of tokenList) {
+      let regex: RegExp;
+      try {
+        regex = compileTokenRegex(item.pattern, rule, item.rawMode);
       } catch {
         continue;
       }
       for (const m of doc.masked.matchAll(regex)) {
         const offset = m.index ?? 0;
         const matchedText = doc.original.slice(offset, offset + m[0].length);
+        const lowerMatch = matchedText.toLowerCase();
+        if (exceptionSet.has(lowerMatch) || acceptSet.has(lowerMatch)) continue;
+
         const pos = offsetToLineCol(doc.lineStarts, offset);
-        const msg = rule.extends === 'substitution' && rule.swap[token]
-          ? rule.message.replace('%s', rule.swap[token]).replace('%s', matchedText)
-          : rule.message.replace('%s', matchedText);
+        if (isRuleIgnoredAtLine(directives, pos.line, ruleId)) continue;
+
+        const rawSuggestion =
+          rule.extends === 'substitution' ? rule.swap[item.pattern] : undefined;
+        const suggestion = rawSuggestion
+          ? preserveCase(matchedText, rawSuggestion)
+          : undefined;
+
+        const msg =
+          rule.extends === 'substitution' && suggestion
+            ? rule.message.replace('%s', suggestion).replace('%s', matchedText)
+            : rule.message.replace('%s', matchedText);
+
         matches.push({
-          rule: `ai-tells.${rule.name}`,
+          rule: ruleId,
           category: categoryForRule(rule.name),
           match: matchedText,
           message: msg,
+          suggestion,
           line: pos.line,
           column: pos.column,
           offset,
@@ -158,62 +361,34 @@ export function runTellScan(text: string, rulesDir: string = DEFAULT_AI_TELLS_DI
     }
   }
 
-  // Structural check 1: Em-dash overuse (>= 2 em-dashes in prose)
-  const emDashes = [...doc.masked.matchAll(/—/g)];
-  if (emDashes.length >= 2) {
-    for (const m of emDashes) {
+  // Structural check: Repetitive bold-lead-in list (3+ consecutive items)
+  const boldListId = 'ai-tells.BoldLeadInList';
+  if (!isRuleDisabled(boldListId, 'BoldLeadInList', disabledSet)) {
+    const boldListRun = /(?:^[ \t]*(?:[-*]|\d+\.)[ \t]+\*\*[^*\n]+:\*\*.*(?:\n|$)){3,}/gm;
+    for (const m of doc.masked.matchAll(boldListRun)) {
       const offset = m.index ?? 0;
       const pos = offsetToLineCol(doc.lineStarts, offset);
+      if (isRuleIgnoredAtLine(directives, pos.line, boldListId)) continue;
       matches.push({
-        rule: 'ai-tells.EmDashOveruse',
+        rule: boldListId,
         category: 'structure',
-        match: '—',
-        message: 'Replace em-dash overuse with a period, comma, colon, or parentheses.',
+        match: m[0].split('\n')[0].trim(),
+        message: 'Repetitive bold-lead-in list pattern; consider a table or plain bullets.',
         line: pos.line,
         column: pos.column,
         offset,
-        length: 1,
+        length: m[0].length,
       });
     }
-  }
-
-  // Structural check 2: Repetitive bold-lead-in list (3+ consecutive items)
-  const boldListRun = /(?:^[ \t]*(?:[-*]|\d+\.)[ \t]+\*\*[^*\n]+:\*\*.*(?:\n|$)){3,}/gm;
-  for (const m of doc.masked.matchAll(boldListRun)) {
-    const offset = m.index ?? 0;
-    const pos = offsetToLineCol(doc.lineStarts, offset);
-    matches.push({
-      rule: 'ai-tells.BoldLeadInList',
-      category: 'structure',
-      match: m[0].split('\n')[0].trim(),
-      message: 'Repetitive bold-lead-in list pattern; consider a table or plain bullets.',
-      line: pos.line,
-      column: pos.column,
-      offset,
-      length: m[0].length,
-    });
   }
 
   matches.sort((a, b) => a.offset - b.offset);
   return matches;
 }
 
-const SAFE_VOCAB_REPLACEMENTS: Array<[RegExp, string]> = [
-  [/\bdelve into\b/gi, 'examine'],
-  [/\bleverage\b/gi, 'use'],
-  [/\butilize\b/gi, 'use'],
-  [/\bstreamline\b/gi, 'simplify'],
-  [/\brobust\b/gi, 'reliable'],
-  [/\bseamless\b/gi, 'smooth'],
-  [/\bholistic\b/gi, 'complete'],
-  [/\bparamount\b/gi, 'critical'],
-  [/\bpivotal\b/gi, 'key'],
-  [/\bcutting-edge\b/gi, 'modern'],
-];
-
 /**
- * Conservatively strips flagged textbook/filler sentences and replaces safe AI cliché terms
- * without fabricating claims or altering verified numbers.
+ * Conservatively strips flagged textbook/filler sentences, removes standalone list lead-in
+ * prefaces, and applies YAML substitution suggestions without fabricating claims.
  */
 export function applyQuickToneFixes(
   text: string,
@@ -250,10 +425,19 @@ export function applyQuickToneFixes(
     if (updated !== before) removedCount += 1;
   }
 
-  // 3. Replace safe cliché vocabulary
-  for (const [pattern, replacement] of SAFE_VOCAB_REPLACEMENTS) {
+  // 3. Apply YAML substitution suggestions (including repetition fixes)
+  const substitutions = tells
+    .filter((t) => typeof t.suggestion === 'string' && t.suggestion.length > 0)
+    .sort((a, b) => b.match.length - a.match.length);
+  const seenMatches = new Set<string>();
+  for (const sub of substitutions) {
+    const key = sub.match.toLowerCase();
+    if (seenMatches.has(key)) continue;
+    seenMatches.add(key);
+    const escaped = sub.match.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const pattern = new RegExp(`\\b${escaped}\\b`, 'g');
     const before = updated;
-    updated = updated.replace(pattern, replacement);
+    updated = updated.replace(pattern, sub.suggestion!);
     if (updated !== before) removedCount += 1;
   }
 

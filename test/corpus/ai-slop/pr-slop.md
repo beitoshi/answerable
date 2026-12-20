@@ -1,0 +1,1 @@
+Let's delve into our upgraded auth layer. It's not just a rate limiter, it's a paradigm shift in how we safeguard user accounts. This robust update — built seamlessly — reduces latency by 40% across all services.

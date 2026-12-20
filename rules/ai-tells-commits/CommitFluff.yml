@@ -1,0 +1,10 @@
+extends: existence
+message: "Avoid vague commit message fluff '%s'; state the concrete change."
+ignorecase: true
+level: warning
+tokens:
+  - "enhance overall"
+  - "improve code quality and maintainability"
+  - "comprehensive refactor"
+  - "robust error handling"
+  - "streamline logic"

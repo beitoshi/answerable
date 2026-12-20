@@ -80,3 +80,107 @@ export function hashText(input: string): string {
   const normalized = input.replace(/\s+/g, ' ').trim();
   return createHash('sha256').update(normalized).digest('hex');
 }
+
+export interface IgnoreDirectives {
+  ignoredLines: Map<number, Set<string> | '*'>;
+}
+
+function parseRuleList(rawList?: string): Set<string> | '*' {
+  if (!rawList || !rawList.trim()) return '*';
+  const rules = rawList
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  return rules.length > 0 ? new Set(rules) : '*';
+}
+
+function addIgnoredRules(map: Map<number, Set<string> | '*'>, line: number, rules: Set<string> | '*'): void {
+  const existing = map.get(line);
+  if (existing === '*' || rules === '*') {
+    map.set(line, '*');
+    return;
+  }
+  const merged = new Set<string>(existing ?? []);
+  for (const r of rules) merged.add(r);
+  map.set(line, merged);
+}
+
+/**
+ * Parses inline HTML comment ignore directives:
+ * - <!-- answerable-ignore --> (same line or next non-empty line)
+ * - <!-- answerable-ignore: RuleA, RuleB -->
+ * - <!-- answerable-disable --> ... <!-- answerable-enable -->
+ */
+export function parseIgnoreDirectives(text: string): IgnoreDirectives {
+  const lines = text.split(/\r?\n/);
+  const ignoredLines = new Map<number, Set<string> | '*'>();
+  let disabledAll = false;
+  const disabledSet = new Set<string>();
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const lineNum = i + 1;
+    const lineText = lines[i];
+
+    // Disable directive
+    const disableMatch = lineText.match(/<!--\s*answerable-disable(?:\s*:\s*([^>]+?))?\s*-->/i);
+    if (disableMatch) {
+      const parsed = parseRuleList(disableMatch[1]);
+      if (parsed === '*') {
+        disabledAll = true;
+      } else {
+        for (const r of parsed) disabledSet.add(r);
+      }
+    }
+
+    // Apply active block disables
+    if (disabledAll) {
+      addIgnoredRules(ignoredLines, lineNum, '*');
+    } else if (disabledSet.size > 0) {
+      addIgnoredRules(ignoredLines, lineNum, new Set(disabledSet));
+    }
+
+    // Enable directive
+    const enableMatch = lineText.match(/<!--\s*answerable-enable(?:\s*:\s*([^>]+?))?\s*-->/i);
+    if (enableMatch) {
+      const parsed = parseRuleList(enableMatch[1]);
+      if (parsed === '*') {
+        disabledAll = false;
+        disabledSet.clear();
+      } else {
+        for (const r of parsed) disabledSet.delete(r);
+      }
+    }
+
+    // Single-line ignore directive
+    const ignoreMatch = lineText.match(/<!--\s*answerable-ignore(?:\s*:\s*([^>]+?))?\s*-->/i);
+    if (ignoreMatch) {
+      const rules = parseRuleList(ignoreMatch[1]);
+      const lineWithoutComment = lineText.replace(/<!--[\s\S]*?-->/g, '').trim();
+      if (lineWithoutComment.length > 0) {
+        addIgnoredRules(ignoredLines, lineNum, rules);
+      } else {
+        for (let j = i + 1; j < lines.length; j += 1) {
+          if (lines[j].trim().length > 0) {
+            addIgnoredRules(ignoredLines, j + 1, rules);
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  return { ignoredLines };
+}
+
+export function isRuleIgnoredAtLine(
+  directives: IgnoreDirectives,
+  line: number,
+  ruleName: string,
+): boolean {
+  const entry = directives.ignoredLines.get(line);
+  if (!entry) return false;
+  if (entry === '*') return true;
+  const full = ruleName.toLowerCase();
+  const short = full.includes('.') ? full.split('.').pop() ?? full : full;
+  return entry.has(full) || entry.has(short);
+}

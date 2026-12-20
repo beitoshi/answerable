@@ -1,5 +1,6 @@
 import { runBloatScan } from './bloat-scanner.ts';
 import { extractAndTriageClaims } from './claims.ts';
+import { loadConfig, type AnswerableConfig } from './config.ts';
 import { countWords, hashText } from './parser.ts';
 import { computeSuggestionPatch } from './patcher.ts';
 import type {
@@ -21,12 +22,14 @@ export interface AnalyzeOptions {
   diff?: string;
   llmConfig?: LlmConfig;
   existingReceipt?: DefenseReceipt | null;
+  config?: AnswerableConfig;
 }
 
 export async function analyzeDraft(text: string, options: AnalyzeOptions = {}): Promise<AnalysisResult> {
-  const profile: Profile = options.profile ?? 'doc';
-  const mode: Mode = options.mode ?? 'default';
-  const tells = runTellScan(text);
+  const config = options.config ?? loadConfig();
+  const profile: Profile = options.profile ?? config.profile ?? 'doc';
+  const mode: Mode = options.mode ?? config.mode ?? 'default';
+  const tells = runTellScan(text, { profile, config });
   const bloat = runBloatScan(text);
   const rawClaims = await extractAndTriageClaims(text, {
     profile,
@@ -87,8 +90,9 @@ export function evaluateShipGate(
   resolutions: ClaimResolution[],
   initialTellsCount: number = analysis.tells.length,
   initialBloatCount: number = analysis.bloat.length,
+  config: AnswerableConfig = loadConfig(),
 ): ShipGateReport {
-  const currentTells = runTellScan(text);
+  const currentTells = runTellScan(text, { profile: analysis.profile, config });
   const currentBloat = runBloatScan(text);
 
   const counts = {

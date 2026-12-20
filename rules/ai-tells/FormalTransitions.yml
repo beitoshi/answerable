@@ -1,0 +1,14 @@
+extends: existence
+message: "Replace formal transition '%s' with direct prose or cut it."
+ignorecase: true
+level: warning
+tokens:
+  - "furthermore,"
+  - "moreover,"
+  - "additionally,"
+  - "consequently,"
+  - "nevertheless,"
+  - "nonetheless,"
+  - "in conclusion,"
+  - "to summarize,"
+  - "ultimately,"

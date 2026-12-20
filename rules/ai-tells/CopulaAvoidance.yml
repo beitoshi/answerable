@@ -1,0 +1,11 @@
+extends: substitution
+message: "Use '%s' instead of '%s'."
+ignorecase: true
+level: warning
+swap:
+  serves as a: is a
+  stands as a: is a
+  acts as a: is a
+  represents a: is a
+  functions as a: is a
+  boasts a: has a

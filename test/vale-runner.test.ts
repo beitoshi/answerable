@@ -62,8 +62,8 @@ test('runTellScan flags AI list-preface narration, semicolon split formulas, and
   const tells = runTellScan(sample);
   assert.ok(tells.some((t) => t.rule === 'ai-tells.ListLeadIn' && t.match.includes('The first item closes the vulnerability')));
   assert.ok(tells.some((t) => t.rule === 'ai-tells.ListLeadIn' && t.match.includes('Here is a breakdown')));
-  assert.ok(tells.some((t) => t.rule === 'ai-tells.InflatedFiller' && t.match.toLowerCase() === 'furthermore,'));
-  assert.ok(tells.some((t) => t.rule === 'ai-tells.InflatedFiller' && t.match.toLowerCase() === 'serves as a'));
+  assert.ok(tells.some((t) => t.rule === 'ai-tells.FormalTransitions' && t.match.toLowerCase() === 'furthermore,'));
+  assert.ok(tells.some((t) => t.rule === 'ai-tells.CopulaAvoidance' && t.match.toLowerCase() === 'serves as a'));
 
   const cleaned = applyQuickToneFixes(sample, tells, []);
   assert.equal(cleaned.text.includes('The first item closes the vulnerability'), false);

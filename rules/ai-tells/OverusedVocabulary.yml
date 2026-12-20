@@ -1,0 +1,45 @@
+extends: substitution
+message: "Use '%s' instead of AI cliché '%s'."
+ignorecase: true
+level: warning
+swap:
+  delve into: examine
+  delve: dig into
+  utilize: use
+  leverage: use
+  streamline: simplify
+  robust: reliable
+  seamless: smooth
+  holistic: complete
+  paramount: critical
+  pivotal: key
+  facilitate: help
+  foster: encourage
+  underscore: highlight
+  elevate: improve
+  empower: let
+  multifaceted: varied
+  comprehensive: full
+  cutting-edge: modern
+  game-changer: major shift
+  tapestry: mix
+  testament: proof
+  landscape: space
+  synergy: teamwork
+  myriad: many
+  plethora: many
+  endeavor: effort
+  commence: start
+  ascertain: find out
+  ameliorate: improve
+  bolster: strengthen
+  spearhead: lead
+  harness: use
+  unpack: explain
+  nuanced: subtle
+  intricate: complex
+  bespoke: custom
+  cornerstone: foundation
+  linchpin: key part
+  beacon: model
+  catalyst: trigger
