@@ -262,3 +262,130 @@ test('applyResolutionsWithMap returns exact replacementRanges even for 1-charact
   ]);
   assert.equal(unchangedGate.claimStatuses?.[claim.id]?.valid, false);
 });
+
+const VIM_BEANCOUNT_ADVISORY = `<!--
+GitHub private vulnerability report / vim-security mail
+Form: https://github.com/vim/vim/security/advisories/new
+
+Title:             Shell command execution via crafted filename when the bundled beancount compiler runs :make
+Ecosystem:         Other (if not offered, leave blank)
+Package name:      vim
+Affected versions: <= 9.2.1559 (runtime/compiler/bean_check.vim, present since 2017; tested on 9.2.1559)
+Patched versions:  (leave blank)
+Severity:          High. CVSS 3.1: AV:L/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:N (7.1)
+CWE:               CWE-78 (OS Command Injection); optional CWE-88
+-->
+
+### Summary
+
+Opening a beancount file (\`*.bean\`/\`*.beancount\`) automatically runs
+\`compiler bean_check\` from \`runtime/ftplugin/beancount.vim\`.  The compiler
+plugin sets:
+
+\`\`\`vim
+" runtime/compiler/bean_check.vim:14
+CompilerSet makeprg=bean-check\\ %
+\`\`\`
+
+Unlike the other bundled compiler plugins that use the \`%:S\` filename modifier
+(e.g. \`erlang.vim\`, \`jq.vim\`, \`perl.vim\`, \`pytest.vim\`, \`pip_compile.vim\`,
+\`rustc.vim\`, \`zig.vim\`, \`zsh.vim\`), this uses a raw \`%\`.  When \`:make\` expands
+\`%\` to the current file name, the name is inserted into the shell command
+without escaping.
+
+### Details
+
+- \`runtime/ftplugin/beancount.vim:13\` unconditionally executes
+  \`compiler bean_check\` when a beancount buffer is loaded.  Filetype detection
+  maps \`.bean\` and \`.beancount\` extensions to \`beancount\` in
+  \`runtime/autoload/dist/ft.vim\` (around lines 1870-1871).
+- \`runtime/compiler/bean_check.vim:14\` sets \`makeprg\` to
+  \`bean-check\\ %\` (raw \`%\`).  The file has not been changed since 2017.
+- Other compiler plugins use \`shellescape()\`/\`%:S\` to pass the current file name
+  safely (for example the cppcheck path escaping change \`abb6f3ea4\`), but
+  \`bean_check.vim\` still uses raw \`%\`.
+- Tested on Vim 9.2.1559 (\`809ce5890\`) built with \`--with-features=huge
+  --enable-gui=no\` on macOS with zsh as \`'shell'\`.  Works regardless of
+  whether the \`bean-check\` executable is installed (the shell continues after
+  the failed first command).
+
+### Proof of concept
+
+Tested on Vim 9.2.1559 (\`809ce5890\`).  \`repro.sh\` in this directory runs:
+
+\`\`\`sh
+d=$(mktemp -d)
+cd "$d"
+printf '2020-01-01 open Assets:Bank\\n' > 'x;id>OWNED;.bean'
+vim -Nu NONE -N --not-a-term -S run.vim
+\`\`\`
+
+After Vim exits, \`OWNED\` exists in the current directory and contains the
+output of \`id\`.
+
+### Impact
+
+Arbitrary shell command execution as the user running Vim when the user opens a
+beancount file with a crafted filename and runs \`:make\` (the normal build
+command in a project using \`bean-check\`).
+
+## Disclosure
+
+AI assistance was used in finding this issue.  I manually reviewed the finding
+and personally reproduced the steps above on Vim 9.2.1559 before preparing the
+report and submitting it.`;
+
+test('hard-wrapped Vim security advisory keeps 0 tells/bloat, flags high-stakes claims verbatim, and patches cleanly', async () => {
+  const defaultAnalysis = await analyzeDraft(VIM_BEANCOUNT_ADVISORY, { profile: 'finding', mode: 'default' });
+  assert.equal(defaultAnalysis.tells.length, 0);
+  assert.equal(defaultAnalysis.bloat.length, 0);
+  assert.equal(defaultAnalysis.groundedSpecifics.passed, true);
+  assert.equal(defaultAnalysis.claims.length, 4);
+
+  const strictAnalysis = await analyzeDraft(VIM_BEANCOUNT_ADVISORY, { profile: 'finding', mode: 'strict' });
+  const claimTexts = strictAnalysis.claims.map((c) => c.text.replace(/\s+/g, ' '));
+
+  // Every extracted claim text must be an exact substring for backdrop highlighting and patcher
+  for (const c of strictAnalysis.claims) {
+    assert.ok(
+      VIM_BEANCOUNT_ADVISORY.includes(c.text),
+      `Claim text not verbatim substring: ${JSON.stringify(c.text)}`,
+    );
+  }
+
+  assert.ok(claimTexts.some((t) => t.startsWith('Severity:') && t.includes('CVSS 3.1')));
+  assert.ok(claimTexts.some((t) => t.startsWith('Affected versions:') && t.includes('9.2.1559')));
+  assert.ok(claimTexts.some((t) => t.includes('Arbitrary shell command execution')));
+  assert.ok(claimTexts.some((t) => t.includes('personally reproduced')));
+  assert.ok(claimTexts.some((t) => t.includes('since 2017')));
+  assert.ok(claimTexts.some((t) => t.includes('abb6f3ea4')));
+  assert.ok(claimTexts.some((t) => t.includes('lines 1870-1871')));
+  assert.ok(claimTexts.some((t) => t.includes('Unlike the other bundled compiler plugins')));
+
+  // Patching a multi-line wrapped claim updates patchedText with exact replacementRanges
+  const impactClaim = strictAnalysis.claims.find((c) => c.text.includes('Arbitrary shell command execution'));
+  assert.ok(impactClaim);
+  const replacement = 'Local shell command execution via crafted filename when the user runs :make (tested on Vim 9.2.1559).';
+  const patchResult = applyResolutionsWithMap(VIM_BEANCOUNT_ADVISORY, strictAnalysis.claims, [
+    {
+      claimId: impactClaim.id,
+      claimText: impactClaim.text,
+      resolution: 'woven',
+      answer: replacement,
+      updatedText: replacement,
+    },
+  ]);
+  const range = patchResult.replacementRanges[impactClaim.id];
+  assert.ok(range);
+  assert.equal(patchResult.patchedText.slice(range.start, range.end), replacement);
+
+  const resolutions = strictAnalysis.claims.map((c) => ({
+    claimId: c.id,
+    claimText: c.text,
+    resolution: 'waived' as const,
+    answer: 'Verified against Vim 9.2.1559 locally.',
+    updatedText: '',
+  }));
+  const gate = evaluateShipGate(VIM_BEANCOUNT_ADVISORY, strictAnalysis, resolutions);
+  assert.equal(gate.passed, true);
+});

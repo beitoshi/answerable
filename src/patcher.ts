@@ -28,6 +28,7 @@ export function computeSuggestionPatch(claimText: string, suggestion: string): P
 
   if (
     lower.startsWith('confirmed') ||
+    lower.startsWith('verified') ||
     lower.startsWith('demonstrated directly') ||
     lower.startsWith('keep cvss') ||
     lower.startsWith('keep as-is') ||
@@ -116,6 +117,36 @@ export function computeSuggestionPatch(claimText: string, suggestion: string): P
     return {
       action: 'replace',
       updatedText: appendNoteBeforePunctuation(claimText, 'verify severity against target impact'),
+    };
+  }
+
+  if (lower.includes('narrow to tested version only')) {
+    if (/^affected\s+versions?\s*:/i.test(claimText)) {
+      const testedMatch = claimText.match(/tested\s+on\s+([^)]+?)\)?$/i);
+      const label = testedMatch ? `${testedMatch[1].trim()} (tested build only)` : 'tested build only';
+      return {
+        action: 'replace',
+        updatedText: claimText.replace(/^(affected\s+versions?\s*:).*$/i, `$1 ${label}`),
+      };
+    }
+    return {
+      action: 'replace',
+      updatedText: appendNoteBeforePunctuation(claimText, 'verified on tested build only'),
+    };
+  }
+
+  if (lower.includes('remove unverified commit hash or line number')) {
+    const stripped = claimText
+      .replace(/\s*\(around\s+lines?\s+\d+(?:\s*[-–]\s*\d+)?\)/gi, '')
+      .replace(/\s*\(`?[0-9a-f]{7,40}`?\)/gi, '')
+      .replace(/[ \t]{2,}/g, ' ')
+      .trim();
+    if (stripped !== claimText.trim()) {
+      return { action: 'replace', updatedText: stripped };
+    }
+    return {
+      action: 'replace',
+      updatedText: appendNoteBeforePunctuation(claimText, 'verify reference in source'),
     };
   }
 

@@ -69,7 +69,8 @@ export function analyzeDraftOffline(
       if (
         patch.action === 'replace' &&
         patch.updatedText !== c.text &&
-        !sug.toLowerCase().startsWith('replace with')
+        !sug.toLowerCase().startsWith('replace with') &&
+        !sug.toLowerCase().startsWith('update to ')
       ) {
         quickRewrites.push({ label: sug, text: patch.updatedText });
       }
