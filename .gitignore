@@ -9,3 +9,6 @@
 
 # Answerable local defense receipts (remove this line to commit receipts for CI gating)
 .answerable/receipts.json
+
+# Generated static GitHub Pages bundle
+dist-pages/

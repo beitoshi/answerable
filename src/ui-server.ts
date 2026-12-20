@@ -19,6 +19,7 @@ import {
   sanitizeSettingsForUi,
   saveUserSettings,
 } from './user-settings.ts';
+import { applySingleStageAFix } from './vale-core.ts';
 import { applyQuickToneFixes, runTellScan } from './vale-runner.ts';
 
 const THIS_DIR = dirname(fileURLToPath(import.meta.url));
@@ -92,37 +93,6 @@ function sendJson(res: ServerResponse, status: number, data: unknown): void {
     'cache-control': 'no-store',
   });
   res.end(JSON.stringify(data));
-}
-
-function applySingleStageAFix(
-  text: string,
-  target: { kind: 'tell' | 'bloat'; match: string; sentence?: string; suggestion?: string },
-): { text: string; removedCount: number } {
-  let updated = text;
-  if (target.kind === 'bloat' && target.sentence && updated.includes(target.sentence)) {
-    updated = updated.replace(target.sentence, '');
-    return {
-      text: updated.replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim(),
-      removedCount: 1,
-    };
-  }
-  if (target.kind === 'tell' && target.match) {
-    if (target.suggestion) {
-      const idx = updated.indexOf(target.match);
-      if (idx !== -1) {
-        updated = updated.slice(0, idx) + target.suggestion + updated.slice(idx + target.match.length);
-        return { text: updated, removedCount: 1 };
-      }
-    }
-    if (updated.includes(target.match)) {
-      updated = updated.replace(target.match, '');
-      return {
-        text: updated.replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim(),
-        removedCount: 1,
-      };
-    }
-  }
-  return { text: updated, removedCount: 0 };
 }
 
 export async function handleUiRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {

@@ -12,6 +12,7 @@ Answerable runs on an AI-assisted draft before you ship it. It checks for recogn
 
 > **Example:** An AI-drafted PR claims *"reduces p95 latency by 40%"* with no benchmark in the diff. Answerable flags it, asks for the source, and updates the draft with your real number (*"p95 dropped from 420ms to 310ms in a 500 rps staging run"*). See the [full PR walkthrough](examples/pr-walkthrough.md).
 
+- **Try Online:** [beitoshi.github.io/answerable](https://beitoshi.github.io/answerable/) (runs 100% in your browser, zero text uploaded)
 - **Product Spec:** [SPEC.md](SPEC.md)
 - **Phase 1 Agent Skill:** [skills/answerable/SKILL.md](skills/answerable/SKILL.md)
 - **Example Walkthroughs:** [PR diff audit](examples/pr-walkthrough.md) · [Pentest finding (Word report)](examples/finding-walkthrough.md)
@@ -19,9 +20,11 @@ Answerable runs on an AI-assisted draft before you ship it. It checks for recogn
 
 ---
 
-## Quick Start (CLI & Local Paste-to-Word Workbench)
+## Quick Start (Online, CLI & Local Paste-to-Word Workbench)
 
-Requires **Node.js `>= 22.6`** (zero external runtime dependencies; tested on Node 26).
+- **Online Demo:** Open [beitoshi.github.io/answerable](https://beitoshi.github.io/answerable/) to use the Paste-to-Word Workbench with no install. All scanning, bloat cutting, claim checks, and Word export run entirely in your browser.
+
+For local CLI, Ollama, or CI gating, Answerable requires **Node.js `>= 22.6`** (zero external runtime dependencies; tested on Node 26).
 
 ### 1. Local Paste-to-Word Workbench (100% offline)
 

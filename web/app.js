@@ -40,6 +40,8 @@ const tabDiff = document.getElementById('tabDiff');
 // Settings modal elements
 const settingsBackdrop = document.getElementById('settingsBackdrop');
 const closeSettingsBtn = document.getElementById('closeSettingsBtn');
+const localSettingsForm = document.getElementById('localSettingsForm');
+const staticSettingsNotice = document.getElementById('staticSettingsNotice');
 const settingProvider = document.getElementById('settingProvider');
 const settingBaseUrl = document.getElementById('settingBaseUrl');
 const settingModel = document.getElementById('settingModel');
@@ -146,6 +148,17 @@ function updateEnginePill(info) {
   engineBtn.className = 'engine-pill ' + (info.isLocal ? 'local' : 'cloud');
 }
 
+const IS_STATIC_MODE =
+  document.querySelector('meta[name="answerable-mode"]')?.getAttribute('content') === 'static';
+let staticApiPromise = null;
+
+function getStaticApi() {
+  if (!staticApiPromise) {
+    staticApiPromise = import('./static-api.js').then((m) => m.createStaticApi());
+  }
+  return staticApiPromise;
+}
+
 async function fetchJson(url, options) {
   const res = await fetch(url, options);
   let data = null;
@@ -158,6 +171,50 @@ async function fetchJson(url, options) {
     throw new Error(data?.error || 'Request failed (HTTP ' + res.status + ')');
   }
   return data;
+}
+
+async function apiGetSettings() {
+  if (IS_STATIC_MODE) {
+    const api = await getStaticApi();
+    return api.getSettings();
+  }
+  return fetchJson('/api/settings');
+}
+
+async function apiAnalyze(payload) {
+  if (IS_STATIC_MODE) {
+    const api = await getStaticApi();
+    return api.analyze(payload);
+  }
+  return fetchJson('/api/analyze', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+}
+
+async function apiApplyStageA(payload) {
+  if (IS_STATIC_MODE) {
+    const api = await getStaticApi();
+    return api.applyStageA(payload);
+  }
+  return fetchJson('/api/apply-stage-a', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+}
+
+async function apiGate(payload) {
+  if (IS_STATIC_MODE) {
+    const api = await getStaticApi();
+    return api.gate(payload);
+  }
+  return fetchJson('/api/gate', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
 }
 
 function syncScroll() {
@@ -415,15 +472,11 @@ async function runAnalyze(preserveInitial = false) {
   analyzeBtn.textContent = 'Scanning...';
 
   try {
-    const data = await fetchJson('/api/analyze', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        text,
-        profile: profileSelect.value,
-        mode: modeSelect.value,
-        dismissedStageA
-      })
+    const data = await apiAnalyze({
+      text,
+      profile: profileSelect.value,
+      mode: modeSelect.value,
+      dismissedStageA
     });
     currentAnalysis = data;
     if (data.engineInfo) updateEnginePill(data.engineInfo);
@@ -486,14 +539,10 @@ function renderResults() {
       fixAllBtn.addEventListener('click', async () => {
         try {
           stageAUndoStack.push(draftInput.value);
-          const data = await fetchJson('/api/apply-stage-a', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({
-              text: draftInput.value,
-              profile: profileSelect.value,
-              dismissedStageA
-            })
+          const data = await apiApplyStageA({
+            text: draftInput.value,
+            profile: profileSelect.value,
+            dismissedStageA
           });
           draftInput.value = data.text;
           hasManualFinalEdit = false;
@@ -534,14 +583,10 @@ function renderResults() {
           e.stopPropagation();
           try {
             stageAUndoStack.push(draftInput.value);
-            const data = await fetchJson('/api/apply-stage-a', {
-              method: 'POST',
-              headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({
-                text: draftInput.value,
-                profile: profileSelect.value,
-                onlyMatch
-              })
+            const data = await apiApplyStageA({
+              text: draftInput.value,
+              profile: profileSelect.value,
+              onlyMatch
             });
             draftInput.value = data.text;
             hasManualFinalEdit = false;
@@ -783,17 +828,13 @@ async function evaluateGate(scrollToActive = false) {
   if (!currentAnalysis) return;
   const seq = ++gateSeq;
   try {
-    const report = await fetchJson('/api/gate', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        text: draftInput.value,
-        analysis: currentAnalysis,
-        resolutions: Object.values(answers),
-        initialTellsCount: initialCounts.tells,
-        initialBloatCount: initialCounts.bloat,
-        dismissedStageA
-      })
+    const report = await apiGate({
+      text: draftInput.value,
+      analysis: currentAnalysis,
+      resolutions: Object.values(answers),
+      initialTellsCount: initialCounts.tells,
+      initialBloatCount: initialCounts.bloat,
+      dismissedStageA
     });
     if (seq !== gateSeq) return; // Discard stale out-of-order response
     lastReport = report;
@@ -871,11 +912,19 @@ function syncSettingsVisibility() {
 }
 
 async function openSettings() {
+  if (IS_STATIC_MODE) {
+    if (localSettingsForm) localSettingsForm.hidden = true;
+    if (staticSettingsNotice) staticSettingsNotice.hidden = false;
+    settingsBackdrop.hidden = false;
+    return;
+  }
+  if (localSettingsForm) localSettingsForm.hidden = false;
+  if (staticSettingsNotice) staticSettingsNotice.hidden = true;
   settingsMsg.textContent = '';
   ollamaStatus.textContent = '';
   settingApiKey.value = '';
   try {
-    const info = await fetchJson('/api/settings');
+    const info = await apiGetSettings();
     settingProvider.value = info.provider || 'none';
     settingBaseUrl.value = info.baseUrl || 'http://127.0.0.1:11434';
     settingModel.value = info.model || '';
@@ -949,4 +998,8 @@ saveSettingsBtn.addEventListener('click', async () => {
 
 // Boot
 initTheme();
-fetchJson('/api/settings').then(updateEnginePill).catch(() => {});
+if (IS_STATIC_MODE) {
+  updateEnginePill({ isLocal: true, privacyLabel: '100% Local (In-Browser)' });
+} else {
+  apiGetSettings().then(updateEnginePill).catch(() => {});
+}
