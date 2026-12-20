@@ -27,6 +27,26 @@ Impact
 
 Gain a remote shell; from here start exploitation/privilege escalation`;
 
+const VIM_BEANCOUNT_ADVISORY = `<!--
+Affected versions: <= 9.2.1559 (present since 2017; tested on 9.2.1559)
+Severity:          High. CVSS 3.1: AV:L/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:N (7.1)
+-->
+
+### Summary
+
+Unlike the other bundled compiler plugins (e.g. \`erlang.vim\`, \`jq.vim\`), this
+uses a raw \`%\`.
+
+### Impact
+
+Arbitrary shell command execution as the user running Vim when the user opens a
+beancount file with a crafted filename and runs \`:make\`.
+
+## Disclosure
+
+AI assistance was used in finding this issue.  I manually reviewed the finding
+and personally reproduced the steps above on Vim 9.2.1559 before submitting it.`;
+
 test('hashText matches node:crypto sha256 across edge cases and UTF-8', () => {
   const samples = [
     '',
@@ -99,7 +119,7 @@ test('compiled browser engine achieves parity with Node engine on IDOR and CVE-2
     };
     const bundle = JSON.parse(readFileSync(join(outDir, 'web', 'rules-bundle.json'), 'utf8'));
 
-    for (const draft of [BLOATED_IDOR_FINDING, BASECAMP_CVE_FINDING]) {
+    for (const draft of [BLOATED_IDOR_FINDING, BASECAMP_CVE_FINDING, VIM_BEANCOUNT_ADVISORY]) {
       const nodeAnalysis = await analyzeDraft(draft, { profile: 'finding', mode: 'default' });
       const webAnalysis = browserEngine.analyzeDraftOffline(draft, bundle, {
         profile: 'finding',

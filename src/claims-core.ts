@@ -7,19 +7,160 @@ interface SentenceItem {
   line: number;
 }
 
-function splitProseSentences(text: string): SentenceItem[] {
+const HEADING_RE = /^#{1,6}\s+/;
+const LIST_ITEM_RE = /^\s*(?:[-*+]|\d+\.)\s+/;
+const LABEL_LINE_RE = /^(?:\/?[A-Z][A-Za-z0-9 /_-]{1,24}\/?:\s)/;
+const ABBREVIATION_END_RE = /(?:^|[\s(])(?:e\.g|i\.e|vs|etc)\.$/i;
+const ADVISORY_FIELD_RE = /^(?:Affected\s+versions?|Severity|CVSS|CWE)\s*:/i;
+const ADVISORY_LEAVE_BLANK_RE = /^\(\s*leave\s+blank\s*\)$/i;
+
+function splitBlockIntoSentences(
+  original: string,
+  masked: string,
+  lineStarts: number[],
+  blockStart: number,
+  blockEnd: number,
+): SentenceItem[] {
+  const items: SentenceItem[] = [];
+  let sentStart = blockStart;
+
+  const pushSlice = (rawStart: number, rawEnd: number) => {
+    let s = rawStart;
+    let e = rawEnd;
+    while (s < e && /\s/.test(original[s])) s += 1;
+    while (e > s && /\s/.test(original[e - 1])) e -= 1;
+    if (e - s < 15) return;
+    const raw = original.slice(s, e);
+    if (HEADING_RE.test(raw) && !/\b(cvss|high|critical|medium|low|\d+%)\b/i.test(raw)) return;
+    const pos = offsetToLineCol(lineStarts, s);
+    items.push({ text: raw, offset: s, line: pos.line });
+  };
+
+  let i = blockStart;
+  while (i < blockEnd) {
+    const ch = masked[i];
+    if (ch === '.' || ch === '!' || ch === '?') {
+      let end = i + 1;
+      while (end < blockEnd && (masked[end] === '.' || masked[end] === '!' || masked[end] === '?')) {
+        end += 1;
+      }
+      const nextIsBoundary = end >= blockEnd || /\s/.test(masked[end]);
+      if (nextIsBoundary) {
+        const before = masked.slice(sentStart, end);
+        const isAbbrev = ch === '.' && ABBREVIATION_END_RE.test(before);
+        if (!isAbbrev) {
+          pushSlice(sentStart, end);
+          sentStart = end;
+        }
+      }
+      i = end;
+      continue;
+    }
+    i += 1;
+  }
+
+  if (sentStart < blockEnd) {
+    pushSlice(sentStart, blockEnd);
+  }
+  return items;
+}
+
+function extractAdvisoryCommentItems(text: string, lineStarts: number[]): SentenceItem[] {
+  const items: SentenceItem[] = [];
+  const commentRe = /<!--[\s\S]*?-->/g;
+  for (const m of text.matchAll(commentRe)) {
+    const comment = m[0];
+    if (/answerable/i.test(comment)) continue;
+    const baseOffset = m.index ?? 0;
+    const innerStart = baseOffset + 4;
+    const innerEnd = baseOffset + comment.length - 3;
+    const inner = text.slice(innerStart, innerEnd);
+
+    let cursor = innerStart;
+    for (const rawLine of inner.split('\n')) {
+      const lineLen = rawLine.length;
+      const trimmed = rawLine.trim();
+      if (ADVISORY_FIELD_RE.test(trimmed)) {
+        const colonIdx = trimmed.indexOf(':');
+        const value = colonIdx === -1 ? '' : trimmed.slice(colonIdx + 1).trim();
+        if (value && !ADVISORY_LEAVE_BLANK_RE.test(value)) {
+          const leadSpaces = rawLine.length - rawLine.trimStart().length;
+          const absOffset = cursor + leadSpaces;
+          const pos = offsetToLineCol(lineStarts, absOffset);
+          items.push({ text: trimmed, offset: absOffset, line: pos.line });
+        }
+      }
+      cursor += lineLen + 1;
+    }
+  }
+  return items;
+}
+
+function splitProseSentences(text: string, profile: Profile): SentenceItem[] {
   const doc = maskNonProse(text);
   const items: SentenceItem[] = [];
-  const regex = /[^\n.!?]+(?:[.!?]+|$)/g;
-  for (const m of doc.masked.matchAll(regex)) {
-    const offset = m.index ?? 0;
-    const raw = doc.original.slice(offset, offset + m[0].length).trim();
-    if (raw.length < 15) continue;
-    // Skip pure markdown headings without claims
-    if (/^#{1,6}\s+/.test(raw) && !/\b(cvss|high|critical|medium|low|\d+%)\b/i.test(raw)) continue;
-    const pos = offsetToLineCol(doc.lineStarts, offset);
-    items.push({ text: raw, offset, line: pos.line });
+
+  if (profile === 'finding') {
+    items.push(...extractAdvisoryCommentItems(doc.original, doc.lineStarts));
   }
+
+  const lines = doc.original.split('\n');
+  let blockStart = -1;
+  let blockEnd = -1;
+  let prevTrimmed = '';
+  let prevWasHeading = false;
+  let prevWasLabel = false;
+
+  const flushBlock = () => {
+    if (blockStart !== -1 && blockEnd > blockStart) {
+      items.push(...splitBlockIntoSentences(doc.original, doc.masked, doc.lineStarts, blockStart, blockEnd));
+    }
+    blockStart = -1;
+    blockEnd = -1;
+  };
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const start = doc.lineStarts[i];
+    const lineLen = lines[i].length;
+    const end = start + lineLen;
+    const maskedLine = doc.masked.slice(start, end);
+    const trimmed = maskedLine.trim();
+
+    if (!trimmed) {
+      flushBlock();
+      prevTrimmed = '';
+      prevWasHeading = false;
+      prevWasLabel = false;
+      continue;
+    }
+
+    const isHeading = HEADING_RE.test(trimmed);
+    const isListItem = LIST_ITEM_RE.test(maskedLine);
+    const isLabel = LABEL_LINE_RE.test(trimmed);
+    const isIndented = /^[ \t]+/.test(maskedLine);
+    const prevWasShortStandalone =
+      prevTrimmed.length > 0 && prevTrimmed.length < 25 && !/[.,;:]$/.test(prevTrimmed);
+
+    const startNewBlock =
+      blockStart === -1 ||
+      isHeading ||
+      isListItem ||
+      isLabel ||
+      prevWasHeading ||
+      prevWasShortStandalone ||
+      (prevWasLabel && !isIndented);
+
+    if (startNewBlock) {
+      flushBlock();
+      blockStart = start;
+    }
+    blockEnd = end;
+    prevTrimmed = trimmed;
+    prevWasHeading = isHeading;
+    prevWasLabel = isLabel;
+  }
+
+  flushBlock();
   return items;
 }
 
@@ -53,31 +194,47 @@ function checkDiffSupport(sentence: string, diff?: string): { mentionedInDiff: b
   return { mentionedInDiff: true, diffSummaryNote: '' };
 }
 
+function hasCommitHash(text: string): boolean {
+  const matches = text.match(/\b[0-9a-f]{7,40}\b/gi);
+  if (!matches) return false;
+  return matches.some((token) => /[0-9]/.test(token) && /[a-f]/i.test(token));
+}
+
 export function extractDeterministicClaims(text: string, profile: Profile, diff?: string): Claim[] {
-  const sentences = splitProseSentences(text);
+  const sentences = splitProseSentences(text, profile);
   const claims: Claim[] = [];
   const seenIds = new Set<string>();
 
   for (const item of sentences) {
     const s = item.text;
+    const normalized = s.replace(/\s+/g, ' ');
     const id = hashText(s).slice(0, 16);
     if (seenIds.has(id)) continue;
 
-    const diffCheck = checkDiffSupport(s, diff);
-    const hasMetric = /(?:\b\d+(?:\.\d+)?%(?!\w)|\b(?:\d+\s*(?:ms|s|rps|x)|cvss\s*\d+(?:\.\d+)?)\b)/i.test(s);
+    const diffCheck = checkDiffSupport(normalized, diff);
+    const hasMetric = /(?:\b\d+(?:\.\d+)?%(?!\w)|\b(?:\d+\s*(?:ms|s|rps|x)|cvss\s*\d+(?:\.\d+)?)\b)/i.test(normalized);
     const hasCveOrSeverity =
       profile === 'finding' &&
-      /\b(?:cve-\d{4}-\d{4,7}|(?:critical|high)\s+(?:flaw|severity|vulnerability))\b/i.test(s);
-    const hasScope = /\b(all services|all endpoints|all api|all customer|entire platform|unauthenticated|zero downtime|zero latency|eliminates|modify or delete|at scale)\b/i.test(s);
+      /\b(?:cve-\d{4}-\d{4,7}|cwe-\d+|(?:critical|high)\s+(?:flaw|severity|vulnerability))\b|^(?:affected\s+versions?|severity)\s*:/i.test(normalized);
+    const hasHumanAttestation =
+      profile === 'finding' &&
+      /\b(?:i\s+(?:manually|personally)\s+(?:reviewed|verified|reproduced|tested)|personally\s+reproduced|tested\s+on\s+[a-z0-9._-]+\s+\d|works\s+regardless\s+of\s+whether)\b/i.test(normalized);
+    const hasScope = /\b(all services|all endpoints|all api|all customer|entire platform|unauthenticated|zero downtime|zero latency|eliminates|modify or delete|at scale)\b/i.test(normalized);
     const hasExploitImpact =
       profile === 'finding' &&
-      /\b(?:remote command execution|remote code execution|rce|remote shell|privilege escalation|account takeover|arbitrary file)\b/i.test(s);
-    const hasCausal = /\b(reduces|improves|prevents|guarantees|faster than|only check)\b/i.test(s);
+      /\b(?:(?:remote|arbitrary)\s+(?:shell\s+)?(?:command|code)\s+execution|shell\s+command\s+execution|(?:os\s+)?command\s+injection|rce|remote shell|privilege escalation|account takeover|arbitrary file)\b/i.test(normalized);
+    const hasCausal = /\b(reduces|improves|prevents|guarantees|faster than|only check)\b/i.test(normalized);
     const hasSpeculativeCause =
       profile === 'finding' &&
-      /\b(?:probably due to|likely caused by|appears to use|presumably)\b/i.test(s);
+      /\b(?:probably due to|likely caused by|appears to use|presumably)\b/i.test(normalized);
+    const hasVerifiableCitation =
+      profile === 'finding' &&
+      (/\b(?:present\s+since|not\s+been\s+changed\s+since|unchanged\s+since|introduced\s+in)\s+(?:19|20)\d{2}\b/i.test(normalized) ||
+        /\b(?:around\s+)?lines?\s+\d+(?:\s*[-–]\s*\d+)?\b|[a-z0-9_/-]+\.[a-z0-9]+:\d+\b/i.test(normalized) ||
+        hasCommitHash(normalized) ||
+        /\bunlike\s+(?:the\s+)?other\b/i.test(normalized));
     const hasFindingRemediation =
-      profile === 'finding' && /\b(waf|uuidv4|rbac|quarterly|awareness training)\b/i.test(s);
+      profile === 'finding' && /\b(waf|uuidv4|rbac|quarterly|awareness training)\b/i.test(normalized);
 
     let category: Claim['category'] | null = null;
     let priority = 99;
@@ -87,15 +244,22 @@ export function extractDeterministicClaims(text: string, profile: Profile, diff?
     if (hasMetric || hasCveOrSeverity) {
       category = 'metric';
       priority = diffCheck.mentionedInDiff ? (hasCveOrSeverity ? 1 : 2) : 1;
-      if (profile === 'finding' && /cvss/i.test(s)) {
+      if (profile === 'finding' && /cvss/i.test(normalized)) {
         question = 'Was this CVSS score calculated for the verified exploit vector, or did the AI pick a number?';
         suggestions = [
           'Recalculate CVSS for the verified vector',
           'Remove numeric CVSS and state verified severity',
           'Keep CVSS as verified',
         ];
+      } else if (profile === 'finding' && /^affected\s+versions?\s*:/i.test(normalized)) {
+        question = `Did you verify the exact affected version range and history in "${normalized.slice(0, 75)}..."?`;
+        suggestions = [
+          'Verified version range in source/git history',
+          'Narrow to tested version only',
+          'Cut unverified version history',
+        ];
       } else if (hasCveOrSeverity) {
-        question = `Did you verify this exact CVE/version and severity on the target in "${s.slice(0, 70)}..."?`;
+        question = `Did you verify this exact CVE/version and severity on the target in "${normalized.slice(0, 70)}..."?`;
         suggestions = [
           'Confirmed exact CVE/version on target',
           'Mark CVE/version as inferred from behavior',
@@ -103,26 +267,35 @@ export function extractDeterministicClaims(text: string, profile: Profile, diff?
         ];
       } else {
         question = diffCheck.diffSummaryNote
-          ? `${diffCheck.diffSummaryNote} Where does the number in "${s.slice(0, 70)}..." come from?`
-          : `What is your source or measurement for the number in "${s.slice(0, 70)}..."?`;
+          ? `${diffCheck.diffSummaryNote} Where does the number in "${normalized.slice(0, 70)}..." come from?`
+          : `What is your source or measurement for the number in "${normalized.slice(0, 70)}..."?`;
         suggestions = [
           'Replace with exact observed measurement',
           'Cut the unverified number',
           'Keep as-is with source',
         ];
       }
+    } else if (hasHumanAttestation) {
+      category = 'assertion';
+      priority = 1;
+      question = `This claims you personally verified or reproduced the bug ("${normalized.slice(0, 75)}..."). Did you actually run it yourself?`;
+      suggestions = [
+        'Confirmed: ran PoC myself on this exact build',
+        'Update to match the exact environment I tested',
+        'Cut unverified reproduction claim',
+      ];
     } else if (hasScope || hasExploitImpact) {
       category = 'scope';
       priority = diffCheck.mentionedInDiff ? (hasExploitImpact ? 1 : 2) : 1;
-      if (profile === 'finding' && /unauthenticated|modify or delete|all customer/i.test(s)) {
-        question = `Verify access & impact: did you actually confirm "${s.slice(0, 80)}..." during testing?`;
+      if (profile === 'finding' && /unauthenticated|modify or delete|all customer/i.test(normalized)) {
+        question = `Verify access & impact: did you actually confirm "${normalized.slice(0, 80)}..." during testing?`;
         suggestions = [
           'Narrow to authenticated cross-tenant read only',
           'Note that write/delete methods were not tested',
           'Confirmed as written in testing',
         ];
       } else if (hasExploitImpact) {
-        question = `Did you directly demonstrate "${s.slice(0, 75)}..." during testing, or is part of it theoretical?`;
+        question = `Did you directly demonstrate "${normalized.slice(0, 75)}..." during testing, or is part of it theoretical?`;
         suggestions = [
           'Demonstrated directly in PoC',
           'Note privilege escalation/shell as theoretical next step',
@@ -131,7 +304,7 @@ export function extractDeterministicClaims(text: string, profile: Profile, diff?
       } else {
         question = diffCheck.diffSummaryNote
           ? `${diffCheck.diffSummaryNote} Why does this apply so broadly?`
-          : `Can you back up the broad scope in "${s.slice(0, 70)}..."?`;
+          : `Can you back up the broad scope in "${normalized.slice(0, 70)}..."?`;
         suggestions = [
           'Narrow scope to the tested target only',
           'Cut the overclaim',
@@ -141,16 +314,25 @@ export function extractDeterministicClaims(text: string, profile: Profile, diff?
     } else if (hasSpeculativeCause) {
       category = 'causal';
       priority = 2;
-      question = `This speculates about the backend stack ("${s.slice(0, 70)}..."). Can you confirm it, or should it stay clearly marked as inferred?`;
+      question = `This speculates about the backend stack ("${normalized.slice(0, 70)}..."). Can you confirm it, or should it stay clearly marked as inferred?`;
       suggestions = [
         'Keep clearly marked as inferred from behavior',
         'Confirmed exact backend component',
         'Cut speculative root cause',
       ];
+    } else if (hasVerifiableCitation) {
+      category = 'assertion';
+      priority = 2;
+      question = `Did you verify the exact file path, line number, commit hash, or comparison in "${normalized.slice(0, 75)}..." against the repo?`;
+      suggestions = [
+        'Verified exact reference in source/git log',
+        'Remove unverified commit hash or line number',
+        'Cut unverified comparison',
+      ];
     } else if (hasCausal) {
       category = 'causal';
       priority = 3;
-      question = `What evidence backs the causal/comparative claim: "${s.slice(0, 75)}..."?`;
+      question = `What evidence backs the causal/comparative claim: "${normalized.slice(0, 75)}..."?`;
       suggestions = [
         'Narrow to observed behavior',
         'Cut this claim',
@@ -159,7 +341,7 @@ export function extractDeterministicClaims(text: string, profile: Profile, diff?
     } else if (hasFindingRemediation) {
       category = 'remediation';
       priority = 4;
-      question = `Does the client actually need every control in "${s.slice(0, 75)}...", or is that generic filler?`;
+      question = `Does the client actually need every control in "${normalized.slice(0, 75)}...", or is that generic filler?`;
       suggestions = [
         'Narrow to server-side ownership checks on the affected endpoint',
         'Cut generic compliance/WAF filler',
