@@ -38,20 +38,11 @@ The Paste-to-Report Workbench highlights flagged claims in your raw AI draft alo
 
 Every draft moves through a two-stage **Flag, Defend, Ship** loop so mechanical AI tells are cleaned up before you spend attention verifying claims.
 
-```mermaid
-flowchart TD
-    Input["AI Draft + Profile (finding, pr, adr, doc, ...) + optional --diff"] --> Parse["1. Parse & Scope (mask code blocks, URLs, quotes; read advisory headers)"]
-    Parse --> StageA["2. Stage A: Tell & Bloat Scan (13 Vale YAML rules + textbook rambling)"]
-    StageA --> StageACheck{"Tells or bloat found?"}
-    StageACheck -- "Yes" --> StageAClean["Quick cleanup (Fix All, per-item Fix/Cut, or Dismiss)"]
-    StageAClean --> StageB
-    StageACheck -- "No" --> StageB["3. Stage B: Claim Extraction & Triage (metrics, scope, CVEs, attestations, citations)"]
-    StageB --> Defend["4. Human Defend Loop (Edit sentence, Keep as-is, or Cut sentence)"]
-    Defend --> Gate{"5. Ship Gate (0 tells, 0 bloat, 0 unsupported, specifics met)?"}
-    Gate -- "Pass" --> Ship["PASS: Copy for Word, Diff View, or sha256 receipt"]
-    Gate -- "Fail" --> Edit["FAIL: Revise draft or defend remaining claims"]
-    Edit --> Parse
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/flow-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="assets/flow-light.svg">
+  <img alt="Answerable two-stage Flag, Defend, Ship flow" src="assets/flow-light.svg" width="100%">
+</picture>
 
 | Stage | What it checks | Output / Human action |
 | --- | --- | --- |
@@ -68,27 +59,11 @@ flowchart TD
 
 One zero-dependency core powers every surface. Pure TypeScript `*-core.ts` modules avoid `node:*` imports so Node runs them natively and `scripts/build-pages.ts` compiles the exact same logic into browser ES modules.
 
-```mermaid
-flowchart TB
-    subgraph Core["Shared Zero-Dependency Core"]
-        Rules["rules/ (ai-tells, ai-tells-commits, bloat YAML)"]
-        Parser["src/parser.ts + src/hash.ts (masking, ignore directives, pure JS SHA-256)"]
-        Vale["src/vale-core.ts (rule runner + Stage A quick fixes)"]
-        Claims["src/claims-core.ts (paragraph-aware claim extractor + --diff)"]
-        Validate["src/validator-core.ts + src/patcher.ts (rubric, specifics, exact offsets)"]
-        Engine["src/engine-core.ts (offline analysis & ship gate)"]
-        Rules --> Vale
-        Parser --> Vale
-        Parser --> Claims
-        Vale --> Engine
-        Claims --> Engine
-        Validate --> Engine
-    end
-
-    Engine --> Pages["GitHub Pages Web App (stripTypeScriptTypes + rules-bundle.json)"]
-    Engine --> Local["CLI & Localhost Workbench (npm run ui on 127.0.0.1, Ollama/BYO LLM, receipts)"]
-    Rules -. "same workflow" .-> Skill["Agent Skill (skills/answerable/SKILL.md)"]
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/architecture-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="assets/architecture-light.svg">
+  <img alt="Answerable shared zero-dependency core architecture across GitHub Pages, CLI/Local Workbench, and Agent Skill" src="assets/architecture-light.svg" width="100%">
+</picture>
 
 ### Document Profiles
 
