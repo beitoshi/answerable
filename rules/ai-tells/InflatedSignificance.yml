@@ -1,0 +1,17 @@
+extends: existence
+message: "Cut inflated significance phrasing '%s'."
+ignorecase: true
+level: warning
+tokens:
+  - "in today's fast-paced"
+  - "in an era of"
+  - "in the realm of"
+  - "serves as a testament"
+  - "marks a pivotal"
+  - "fundamentally transforms"
+  - "reshapes the landscape"
+  - "plays a (?:crucial|vital|pivotal) role"
+  - "cannot be overstated"
+  - "of paramount importance"
+  - "a watershed moment"
+  - "stands at the forefront"

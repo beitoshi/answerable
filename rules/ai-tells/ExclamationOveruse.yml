@@ -1,0 +1,7 @@
+extends: occurrence
+message: "Excessive exclamation mark ('%s'); tone down emphasis."
+nonword: true
+token: "!"
+max: 2
+scope: document
+level: warning

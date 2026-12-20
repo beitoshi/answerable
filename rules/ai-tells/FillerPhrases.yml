@@ -1,0 +1,15 @@
+extends: existence
+message: "Cut filler phrase '%s'."
+ignorecase: true
+level: warning
+tokens:
+  - "it is worth noting"
+  - "it is important to note"
+  - "it should be noted"
+  - "needless to say"
+  - "with that in mind"
+  - "that being said"
+  - "that said,"
+  - "at its core"
+  - "at the end of the day"
+  - "in order to"

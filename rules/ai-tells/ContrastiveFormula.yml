@@ -10,3 +10,4 @@ tokens:
   - "doesn't (?:just|merely|simply) [^.!?\n]{1,60}(?:,|;|—)\\s*it"
   - "isn't (?:just|merely|simply) [^.!?\n]{1,60}(?:,|;|—)\\s*it"
   - "not just [^.!?\n]{1,60};\\s*it"
+  - "less about [^.!?\n]{1,40} and more about"

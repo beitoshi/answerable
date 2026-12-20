@@ -1,0 +1,7 @@
+extends: occurrence
+message: "Em-dash overuse ('%s'); use a period, comma, colon, or parentheses."
+nonword: true
+token: "—"
+max: 1
+scope: document
+level: warning

@@ -1,4 +1,4 @@
-export type Profile = 'pr' | 'adr' | 'doc' | 'finding' | 'memo' | 'email';
+export type Profile = 'pr' | 'adr' | 'doc' | 'finding' | 'memo' | 'email' | 'commit';
 
 export type Mode = 'quick' | 'default' | 'strict';
 
@@ -19,6 +19,7 @@ export interface TellMatch {
   category: 'vocabulary' | 'formula' | 'filler' | 'structure';
   match: string;
   message: string;
+  suggestion?: string;
   line: number;
   column: number;
   offset: number;

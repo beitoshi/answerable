@@ -1,0 +1,5 @@
+extends: repetition
+message: "Repeated word '%s'."
+alpha: true
+ignorecase: true
+level: warning
