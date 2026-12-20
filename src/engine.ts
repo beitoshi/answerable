@@ -16,6 +16,14 @@ import { checkGroundedSpecifics, validateAnswer } from './validator.ts';
 
 import { runTellScan } from './vale-runner.ts';
 
+export function stageAKeyForTell(t: { rule: string; match: string }): string {
+  return `tell:${t.rule}:${t.match.toLowerCase()}`;
+}
+
+export function stageAKeyForBloat(b: { sentence: string }): string {
+  return `bloat:${b.sentence.trim().toLowerCase()}`;
+}
+
 export interface AnalyzeOptions {
   profile?: Profile;
   mode?: Mode;
@@ -23,14 +31,20 @@ export interface AnalyzeOptions {
   llmConfig?: LlmConfig;
   existingReceipt?: DefenseReceipt | null;
   config?: AnswerableConfig;
+  dismissedStageA?: string[];
 }
 
 export async function analyzeDraft(text: string, options: AnalyzeOptions = {}): Promise<AnalysisResult> {
   const config = options.config ?? loadConfig();
   const profile: Profile = options.profile ?? config.profile ?? 'doc';
   const mode: Mode = options.mode ?? config.mode ?? 'default';
-  const tells = runTellScan(text, { profile, config });
-  const bloat = runBloatScan(text);
+  const dismissed = new Set(options.dismissedStageA ?? []);
+  const tells = runTellScan(text, { profile, config }).filter(
+    (t) => !dismissed.has(stageAKeyForTell(t)),
+  );
+  const bloat = runBloatScan(text).filter(
+    (b) => !dismissed.has(stageAKeyForBloat(b)),
+  );
   const rawClaims = await extractAndTriageClaims(text, {
     profile,
     mode,
@@ -91,9 +105,15 @@ export function evaluateShipGate(
   initialTellsCount: number = analysis.tells.length,
   initialBloatCount: number = analysis.bloat.length,
   config: AnswerableConfig = loadConfig(),
+  dismissedStageA: string[] = [],
 ): ShipGateReport {
-  const currentTells = runTellScan(text, { profile: analysis.profile, config });
-  const currentBloat = runBloatScan(text);
+  const dismissed = new Set(dismissedStageA);
+  const currentTells = runTellScan(text, { profile: analysis.profile, config }).filter(
+    (t) => !dismissed.has(stageAKeyForTell(t)),
+  );
+  const currentBloat = runBloatScan(text).filter(
+    (b) => !dismissed.has(stageAKeyForBloat(b)),
+  );
 
   const counts = {
     woven: 0,

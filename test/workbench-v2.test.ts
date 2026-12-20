@@ -1,0 +1,171 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, statSync } from 'node:fs';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { PassThrough } from 'node:stream';
+import test from 'node:test';
+import { handleUiRequest } from '../src/ui-server.ts';
+import {
+  loadUserSettings,
+  sanitizeSettingsForUi,
+  saveUserSettings,
+} from '../src/user-settings.ts';
+import { computeWordDiff } from '../web/diff.js';
+import { markdownToPlainText, markdownToWordHtml } from '../web/word-export.js';
+
+async function invoke(
+  method: string,
+  url: string,
+  body?: unknown,
+  headers: Record<string, string> = {},
+): Promise<{ status: number; body: string; headers: Record<string, string> }> {
+  const req = new PassThrough() as unknown as IncomingMessage;
+  req.method = method;
+  req.url = url;
+  req.headers = headers;
+  const chunks: Buffer[] = [];
+  let status = 200;
+  let respHeaders: Record<string, string> = {};
+  const res = {
+    writeHead(code: number, hdrs?: Record<string, string>) {
+      status = code;
+      if (hdrs) respHeaders = hdrs;
+      return this;
+    },
+    end(data?: string | Buffer) {
+      if (data) chunks.push(typeof data === 'string' ? Buffer.from(data) : data);
+    },
+  } as unknown as ServerResponse;
+
+  const done = handleUiRequest(req, res);
+  if (body !== undefined) {
+    (req as unknown as PassThrough).write(JSON.stringify(body));
+  }
+  (req as unknown as PassThrough).end();
+  await done;
+  return { status, body: Buffer.concat(chunks).toString('utf8'), headers: respHeaders };
+}
+
+test('markdownToWordHtml formats headings, lists, code blocks, inline styles, and escapes XSS', () => {
+  const md = [
+    '# Finding Title',
+    '',
+    'This **bold** and *italic* text uses `GET /api/login`.',
+    '',
+    '- First item',
+    '- Second item',
+    '',
+    '1. Step one',
+    '2. Step two',
+    '',
+    '```html',
+    '<script>alert(1)</script>',
+    '```',
+  ].join('\n');
+
+  const html = markdownToWordHtml(md);
+  assert.ok(html.includes('<h1 '));
+  assert.ok(html.includes('<strong>bold</strong>'));
+  assert.ok(html.includes('<em>italic</em>'));
+  assert.ok(html.includes('<code '));
+  assert.ok(html.includes('<ul '));
+  assert.ok(html.includes('<ol '));
+  assert.ok(html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
+  assert.equal(html.includes('<script>'), false);
+
+  const plain = markdownToPlainText('# Title\n\nUse **bold** and `code`.');
+  assert.equal(plain, 'Title\n\nUse bold and code.');
+});
+
+test('computeWordDiff highlights deletions and additions cleanly', () => {
+  const parts = computeWordDiff('The robust fix works.', 'The reliable fix works well.');
+  assert.ok(parts.some((p) => p.type === 'del' && p.text.includes('robust')));
+  assert.ok(parts.some((p) => p.type === 'add' && p.text.includes('reliable')));
+  assert.ok(parts.some((p) => p.type === 'add' && p.text.includes('well.')));
+});
+
+test('user settings store saves with 0600 permissions, preserves apiKey, and never leaks it to UI', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'answerable-cfg-'));
+  const cfgPath = join(dir, 'config.json');
+  try {
+    saveUserSettings({ provider: 'openai', model: 'gpt-4o-mini', apiKey: 'sk-test-secret' }, cfgPath);
+    const mode = statSync(cfgPath).mode & 0o777;
+    assert.equal(mode, 0o600);
+
+    // Partial update omits apiKey and must preserve existing secret
+    const updated = saveUserSettings({ model: 'gpt-4.1-mini' }, cfgPath);
+    assert.equal(updated.model, 'gpt-4.1-mini');
+    assert.equal(updated.apiKey, 'sk-test-secret');
+
+    const loaded = loadUserSettings(cfgPath);
+    const sanitized = sanitizeSettingsForUi(loaded);
+    assert.equal(sanitized.hasApiKey, true);
+    assert.equal(sanitized.isLocal, false);
+    assert.equal(JSON.stringify(sanitized).includes('sk-test-secret'), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('ui-server enforces Host/Origin security checks, serves /web assets with CSP, and supports per-item Stage A fix & dismiss', async () => {
+  const badHost = await invoke('GET', '/', undefined, { host: 'evil.com' });
+  assert.equal(badHost.status, 403);
+
+  const badOrigin = await invoke(
+    'POST',
+    '/api/settings',
+    { provider: 'none' },
+    { host: '127.0.0.1:4321', origin: 'https://evil.com' },
+  );
+  assert.equal(badOrigin.status, 403);
+
+  for (const asset of ['/', '/web/styles.css', '/web/app.js', '/web/word-export.js', '/web/diff.js']) {
+    const res = await invoke('GET', asset, undefined, { host: '127.0.0.1:4321' });
+    assert.equal(res.status, 200, `Expected 200 for ${asset}`);
+    assert.ok(res.headers['content-security-policy'], `Missing CSP header on ${asset}`);
+    assert.equal(res.headers['x-content-type-options'], 'nosniff');
+  }
+
+  // Per-item Stage A fix
+  const fixOne = await invoke(
+    'POST',
+    '/api/apply-stage-a',
+    {
+      text: 'This is a robust and seamless update.',
+      onlyMatch: { kind: 'tell', match: 'robust', suggestion: 'reliable' },
+    },
+    { host: '127.0.0.1:4321' },
+  );
+  assert.equal(fixOne.status, 200);
+  const fixData = JSON.parse(fixOne.body) as { text: string; removedCount: number };
+  assert.equal(fixData.text, 'This is a reliable and seamless update.');
+
+  // Dismissed Stage A item allows gate to pass
+  const analyzeRes = await invoke(
+    'POST',
+    '/api/analyze',
+    {
+      text: 'Verified GET /api/v2/invoices/1042 returns HTTP 200. This robust check works.',
+      profile: 'finding',
+    },
+    { host: '127.0.0.1:4321' },
+  );
+  const analysis = JSON.parse(analyzeRes.body);
+  assert.equal(analysis.tells.length, 1);
+
+  const gateRes = await invoke(
+    'POST',
+    '/api/gate',
+    {
+      text: 'Verified GET /api/v2/invoices/1042 returns HTTP 200. This robust check works.',
+      analysis,
+      resolutions: [],
+      dismissedStageA: ['tell:ai-tells.OverusedVocabulary:robust'],
+    },
+    { host: '127.0.0.1:4321' },
+  );
+  const gate = JSON.parse(gateRes.body) as { passed: boolean; tellsRemaining: number };
+  assert.equal(gate.tellsRemaining, 0);
+  assert.equal(gate.passed, true);
+});

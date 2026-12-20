@@ -1,8 +1,10 @@
 import type { LlmConfig, LlmProvider } from './types.ts';
+import { loadUserSettings } from './user-settings.ts';
 
 export function resolveLlmConfig(override?: Partial<LlmConfig>): LlmConfig {
+  const saved = loadUserSettings();
   const envProvider = (process.env.ANSWERABLE_LLM || '').toLowerCase() as LlmProvider | '';
-  let provider: LlmProvider = override?.provider ?? (envProvider || 'none');
+  let provider: LlmProvider = override?.provider ?? (envProvider || saved.provider || 'none');
 
   if (provider === 'none') {
     if (process.env.OPENAI_API_KEY) provider = 'openai';
@@ -10,15 +12,18 @@ export function resolveLlmConfig(override?: Partial<LlmConfig>): LlmConfig {
     else if (process.env.GEMINI_API_KEY) provider = 'gemini';
   }
 
+  const envKey =
+    process.env.OPENAI_API_KEY ??
+    process.env.ANTHROPIC_API_KEY ??
+    process.env.GEMINI_API_KEY;
+
   return {
     provider,
-    model: override?.model ?? process.env.ANSWERABLE_MODEL,
-    apiKey:
-      override?.apiKey ??
-      process.env.OPENAI_API_KEY ??
-      process.env.ANTHROPIC_API_KEY ??
-      process.env.GEMINI_API_KEY,
-    baseUrl: override?.baseUrl ?? process.env.OLLAMA_HOST ?? 'http://127.0.0.1:11434',
+    model: override?.model ?? (process.env.ANSWERABLE_MODEL || saved.model || undefined),
+    apiKey: override?.apiKey ?? (envKey || saved.apiKey || undefined),
+    baseUrl:
+      override?.baseUrl ??
+      (process.env.OLLAMA_HOST || saved.baseUrl || 'http://127.0.0.1:11434'),
     timeoutMs: override?.timeoutMs ?? 10_000,
   };
 }
