@@ -7,3 +7,6 @@ tokens:
   - "not just [^.!?\n]{1,60} but (?:also )?a"
   - "not only [^.!?\n]{1,60}, but also"
   - "more than just [^.!?\n]{1,40}"
+  - "doesn't (?:just|merely|simply) [^.!?\n]{1,60}(?:,|;|—)\\s*it"
+  - "isn't (?:just|merely|simply) [^.!?\n]{1,60}(?:,|;|—)\\s*it"
+  - "not just [^.!?\n]{1,60};\\s*it"

@@ -50,3 +50,22 @@ test('runBloatScan and applyQuickToneFixes strip pentest textbook rambling', () 
   assert.equal(fixed.text.includes('OWASP Top 10'), false);
   assert.equal(fixed.text.includes('GET /api/v2/invoices/1042'), true);
 });
+
+test('runTellScan flags AI list-preface narration, semicolon split formulas, and filler transitions', () => {
+  const sample = [
+    'The first item closes the vulnerability; the rest reduce the impact if another file-serving bug appears:',
+    '- Upgrade Ghostscript.',
+    'Here is a breakdown of the recommendations:',
+    'Furthermore, this serves as a reminder.',
+  ].join('\n');
+
+  const tells = runTellScan(sample);
+  assert.ok(tells.some((t) => t.rule === 'ai-tells.ListLeadIn' && t.match.includes('The first item closes the vulnerability')));
+  assert.ok(tells.some((t) => t.rule === 'ai-tells.ListLeadIn' && t.match.includes('Here is a breakdown')));
+  assert.ok(tells.some((t) => t.rule === 'ai-tells.InflatedFiller' && t.match.toLowerCase() === 'furthermore,'));
+  assert.ok(tells.some((t) => t.rule === 'ai-tells.InflatedFiller' && t.match.toLowerCase() === 'serves as a'));
+
+  const cleaned = applyQuickToneFixes(sample, tells, []);
+  assert.equal(cleaned.text.includes('The first item closes the vulnerability'), false);
+  assert.ok(cleaned.text.includes('- Upgrade Ghostscript.'));
+});

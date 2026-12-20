@@ -4,12 +4,14 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runBloatScan } from './bloat-scanner.ts';
 import { analyzeDraft, evaluateShipGate } from './engine.ts';
+import { applyResolutionsWithMap } from './patcher.ts';
 import type { AnalysisResult, ClaimResolution, Mode, Profile } from './types.ts';
 import { renderWorkbenchHtml } from './ui-html.ts';
 import { applyQuickToneFixes, runTellScan } from './vale-runner.ts';
 
 const THIS_DIR = dirname(fileURLToPath(import.meta.url));
 const ICON_PATH = join(THIS_DIR, '..', 'assets', 'icon.jpg');
+const ICON_SVG_PATH = join(THIS_DIR, '..', 'assets', 'icon.svg');
 const MAX_BODY_BYTES = 1_048_576;
 
 function readJsonBody<T>(req: IncomingMessage): Promise<T> {
@@ -43,16 +45,31 @@ function sendJson(res: ServerResponse, status: number, data: unknown): void {
 
 export async function handleUiRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const url = req.url ?? '/';
+  const pathname = url.split('?')[0];
   const method = req.method ?? 'GET';
 
   try {
-    if (method === 'GET' && url === '/') {
+    if (method === 'GET' && pathname === '/') {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       res.end(renderWorkbenchHtml());
       return;
     }
 
-    if (method === 'GET' && url === '/assets/icon.jpg') {
+    if (method === 'GET' && pathname === '/assets/icon.svg') {
+      if (!existsSync(ICON_SVG_PATH)) {
+        res.writeHead(404);
+        res.end();
+        return;
+      }
+      res.writeHead(200, {
+        'content-type': 'image/svg+xml; charset=utf-8',
+        'cache-control': 'no-cache',
+      });
+      res.end(readFileSync(ICON_SVG_PATH));
+      return;
+    }
+
+    if (method === 'GET' && pathname === '/assets/icon.jpg') {
       if (!existsSync(ICON_PATH)) {
         res.writeHead(404);
         res.end();
@@ -63,7 +80,7 @@ export async function handleUiRequest(req: IncomingMessage, res: ServerResponse)
       return;
     }
 
-    if (method === 'POST' && url === '/api/analyze') {
+    if (method === 'POST' && pathname === '/api/analyze') {
       const body = await readJsonBody<{ text: string; profile?: Profile; mode?: Mode }>(req);
       const analysis = await analyzeDraft(body.text ?? '', {
         profile: body.profile ?? 'finding',
@@ -73,7 +90,7 @@ export async function handleUiRequest(req: IncomingMessage, res: ServerResponse)
       return;
     }
 
-    if (method === 'POST' && url === '/api/apply-stage-a') {
+    if (method === 'POST' && pathname === '/api/apply-stage-a') {
       const body = await readJsonBody<{ text: string }>(req);
       const text = body.text ?? '';
       const tells = runTellScan(text);
@@ -83,7 +100,7 @@ export async function handleUiRequest(req: IncomingMessage, res: ServerResponse)
       return;
     }
 
-    if (method === 'POST' && url === '/api/gate') {
+    if (method === 'POST' && pathname === '/api/gate') {
       const body = await readJsonBody<{
         text: string;
         analysis: AnalysisResult;
@@ -91,14 +108,19 @@ export async function handleUiRequest(req: IncomingMessage, res: ServerResponse)
         initialTellsCount?: number;
         initialBloatCount?: number;
       }>(req);
-      const report = evaluateShipGate(
+      const { patchedText, replacements, replacementRanges } = applyResolutionsWithMap(
         body.text ?? '',
+        body.analysis?.claims ?? [],
+        body.resolutions ?? [],
+      );
+      const report = evaluateShipGate(
+        patchedText,
         body.analysis,
         body.resolutions ?? [],
         body.initialTellsCount,
         body.initialBloatCount,
       );
-      sendJson(res, 200, report);
+      sendJson(res, 200, { ...report, patchedText, replacements, replacementRanges });
       return;
     }
 

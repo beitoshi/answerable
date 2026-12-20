@@ -66,8 +66,17 @@ function extractDeterministicClaims(text: string, profile: Profile, diff?: strin
 
     const diffCheck = checkDiffSupport(s, diff);
     const hasMetric = /(?:\b\d+(?:\.\d+)?%(?!\w)|\b(?:\d+\s*(?:ms|s|rps|x)|cvss\s*\d+(?:\.\d+)?)\b)/i.test(s);
+    const hasCveOrSeverity =
+      profile === 'finding' &&
+      /\b(?:cve-\d{4}-\d{4,7}|(?:critical|high)\s+(?:flaw|severity|vulnerability))\b/i.test(s);
     const hasScope = /\b(all services|all endpoints|all api|all customer|entire platform|unauthenticated|zero downtime|zero latency|eliminates|modify or delete|at scale)\b/i.test(s);
+    const hasExploitImpact =
+      profile === 'finding' &&
+      /\b(?:remote command execution|remote code execution|rce|remote shell|privilege escalation|account takeover|arbitrary file)\b/i.test(s);
     const hasCausal = /\b(reduces|improves|prevents|guarantees|faster than|only check)\b/i.test(s);
+    const hasSpeculativeCause =
+      profile === 'finding' &&
+      /\b(?:probably due to|likely caused by|appears to use|presumably)\b/i.test(s);
     const hasFindingRemediation =
       profile === 'finding' && /\b(waf|uuidv4|rbac|quarterly|awareness training)\b/i.test(s);
 
@@ -76,15 +85,22 @@ function extractDeterministicClaims(text: string, profile: Profile, diff?: strin
     let question = '';
     let suggestions: string[] = [];
 
-    if (hasMetric) {
+    if (hasMetric || hasCveOrSeverity) {
       category = 'metric';
-      priority = diffCheck.mentionedInDiff ? 2 : 1;
+      priority = diffCheck.mentionedInDiff ? (hasCveOrSeverity ? 1 : 2) : 1;
       if (profile === 'finding' && /cvss/i.test(s)) {
         question = 'Was this CVSS score calculated for the verified exploit vector, or did the AI pick a number?';
         suggestions = [
           'Recalculate CVSS for the verified vector',
           'Remove numeric CVSS and state verified severity',
           'Keep CVSS as verified',
+        ];
+      } else if (hasCveOrSeverity) {
+        question = `Did you verify this exact CVE/version and severity on the target in "${s.slice(0, 70)}..."?`;
+        suggestions = [
+          'Confirmed exact CVE/version on target',
+          'Mark CVE/version as inferred from behavior',
+          'Lower or clarify severity',
         ];
       } else {
         question = diffCheck.diffSummaryNote
@@ -96,15 +112,22 @@ function extractDeterministicClaims(text: string, profile: Profile, diff?: strin
           'Keep as-is with source',
         ];
       }
-    } else if (hasScope) {
+    } else if (hasScope || hasExploitImpact) {
       category = 'scope';
-      priority = diffCheck.mentionedInDiff ? 2 : 1;
+      priority = diffCheck.mentionedInDiff ? (hasExploitImpact ? 1 : 2) : 1;
       if (profile === 'finding' && /unauthenticated|modify or delete|all customer/i.test(s)) {
         question = `Verify access & impact: did you actually confirm "${s.slice(0, 80)}..." during testing?`;
         suggestions = [
           'Narrow to authenticated cross-tenant read only',
           'Note that write/delete methods were not tested',
           'Confirmed as written in testing',
+        ];
+      } else if (hasExploitImpact) {
+        question = `Did you directly demonstrate "${s.slice(0, 75)}..." during testing, or is part of it theoretical?`;
+        suggestions = [
+          'Demonstrated directly in PoC',
+          'Note privilege escalation/shell as theoretical next step',
+          'Narrow impact to what was actually executed',
         ];
       } else {
         question = diffCheck.diffSummaryNote
@@ -116,6 +139,15 @@ function extractDeterministicClaims(text: string, profile: Profile, diff?: strin
           'Keep as-is with reason',
         ];
       }
+    } else if (hasSpeculativeCause) {
+      category = 'causal';
+      priority = 2;
+      question = `This speculates about the backend stack ("${s.slice(0, 70)}..."). Can you confirm it, or should it stay clearly marked as inferred?`;
+      suggestions = [
+        'Keep clearly marked as inferred from behavior',
+        'Confirmed exact backend component',
+        'Cut speculative root cause',
+      ];
     } else if (hasCausal) {
       category = 'causal';
       priority = 3;

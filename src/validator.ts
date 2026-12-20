@@ -22,6 +22,20 @@ export function validateAnswer(answer: string, resolution: ResolutionType): Vali
     return { valid: true };
   }
 
+  if (resolution === 'waived') {
+    if (!trimmed) {
+      return { valid: true };
+    }
+    const waiveTells = runTellScan(trimmed);
+    if (waiveTells.length > 0) {
+      return {
+        valid: false,
+        reason: `Answer contains AI phrasing ("${waiveTells[0].match}"). Reply in plain words instead.`,
+      };
+    }
+    return { valid: true };
+  }
+
   if (!trimmed || trimmed.length < 3) {
     return { valid: false, reason: 'Answer is empty. Give a brief real detail or choose to cut the claim.' };
   }
@@ -32,13 +46,6 @@ export function validateAnswer(answer: string, resolution: ResolutionType): Vali
       valid: false,
       reason: `Answer contains AI phrasing ("${tells[0].match}"). Reply in plain words instead.`,
     };
-  }
-
-  if (resolution === 'waived') {
-    if (trimmed.length < 6) {
-      return { valid: false, reason: 'Add a short one-line reason to waive this claim.' };
-    }
-    return { valid: true };
   }
 
   if (!CONCRETE_SUBSTANCE_PATTERN.test(trimmed) && trimmed.split(/\s+/).length < 4) {
@@ -64,12 +71,22 @@ export function checkGroundedSpecifics(
   const hasConcreteEvidence = /\b(http\s*\d{3}|get\s+\/|post\s+\/|put\s+\/|delete\s+\/|curl|burp|staging|rps|\d+\s*ms|p95|p99)\b/i.test(text);
 
   if (profile === 'finding') {
-    if ((hasEndpointOrPath && hasConcreteEvidence) || (hasEndpointOrPath && hasWovenDetail)) {
-      return { passed: true, detail: 'Verified endpoint + concrete reproduction or scoped evidence' };
+    const hasFindingTarget =
+      hasEndpointOrPath ||
+      /\bCVE-\d{4}-\d{4,7}\b/i.test(text) ||
+      /\.(?:gif|png|jpg|jpeg|pdf|svg|php|js|py|sh|exe|zip)\b/i.test(text) ||
+      /\b(?:upload|endpoint|parameter|header|cookie|imagemagick|graphicsmagick|ghostscript|magic header)\b/i.test(text);
+    const hasFindingEvidence =
+      hasConcreteEvidence ||
+      /\b(?:proof of concept|poc|reproduce|ping\s+-c|shell command|attached|payload|bearer token)\b/i.test(text) ||
+      text.includes("'%!'");
+
+    if ((hasFindingTarget && hasFindingEvidence) || hasWovenDetail) {
+      return { passed: true, detail: 'Verified target/asset + concrete reproduction or scoped evidence' };
     }
     return {
       passed: false,
-      detail: 'Missing concrete PoC request/response or verified asset/endpoint scope',
+      detail: 'Missing concrete PoC / reproduction steps or verified target/asset details',
     };
   }
 

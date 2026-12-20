@@ -21,10 +21,10 @@ export const DEFAULT_BLOAT_DIR = join(THIS_DIR, '..', 'rules', 'bloat');
 
 function unquoteYaml(raw: string): string {
   const trimmed = raw.trim();
-  if (
-    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
-    (trimmed.startsWith("'") && trimmed.endsWith("'"))
-  ) {
+  if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
+    return trimmed.slice(1, -1).replace(/\\\\/g, '\\');
+  }
+  if (trimmed.startsWith("'") && trimmed.endsWith("'")) {
     return trimmed.slice(1, -1);
   }
   return trimmed;
@@ -105,14 +105,21 @@ export function loadRulesFromDir(dirPath: string): ValeRule[] {
 
 function compileTokenRegex(token: string, rule: ValeRule): RegExp {
   const flags = rule.ignorecase ? 'gi' : 'g';
-  const body = rule.nonword ? token : `\\b(?:${token})\\b`;
-  return new RegExp(body, flags);
+  if (rule.nonword) {
+    return new RegExp(token, flags);
+  }
+  const prefix = /^[A-Za-z0-9_]/.test(token) ? '\\b' : '';
+  const suffix = /[A-Za-z0-9_]$/.test(token) ? '\\b' : '';
+  return new RegExp(`${prefix}(?:${token})${suffix}`, flags);
 }
 
 function categoryForRule(ruleName: string): TellMatch['category'] {
   const lower = ruleName.toLowerCase();
-  if (lower.includes('contrast')) return 'formula';
-  if (lower.includes('filler')) return 'filler';
+  if (lower.includes('contrast') || lower.includes('formula')) return 'formula';
+  if (lower.includes('filler') || lower.includes('transition')) return 'filler';
+  if (lower.includes('leadin') || lower.includes('signpost') || lower.includes('structure')) {
+    return 'structure';
+  }
   return 'vocabulary';
 }
 
@@ -225,11 +232,17 @@ export function applyQuickToneFixes(
     }
   }
 
-  // 2. Remove inflated filler clauses
+  // 2. Remove inflated filler clauses and standalone list lead-in prefaces
   const fillerPhrases = tells
-    .filter((t) => t.category === 'filler')
+    .filter((t) => t.category === 'filler' || t.rule === 'ai-tells.ListLeadIn')
     .map((t) => t.match);
   for (const phrase of new Set(fillerPhrases)) {
+    if (phrase.includes(';') || phrase.endsWith(':')) {
+      const before = updated;
+      updated = updated.replace(phrase, '');
+      if (updated !== before) removedCount += 1;
+      continue;
+    }
     const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const sentenceWithFiller = new RegExp(`[^.!?\n]*\\b${escaped}\\b[^.!?\n]*[.!?]?[ \t]*`, 'gi');
     const before = updated;
