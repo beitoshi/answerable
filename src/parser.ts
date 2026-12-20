@@ -40,7 +40,7 @@ export function offsetToLineCol(lineStarts: number[], offset: number): { line: n
 
 /**
  * Masks non-prose Markdown regions with spaces while preserving character offsets and newlines.
- * Excludes YAML frontmatter, fenced code blocks, inline code, URLs, HTML comments, and blockquotes.
+ * Excludes YAML frontmatter, fenced code blocks, inline code, URLs, HTML comments, HTML tags, and blockquotes.
  */
 export function maskNonProse(text: string): MaskedDocument {
   let masked = text;
@@ -62,6 +62,11 @@ export function maskNonProse(text: string): MaskedDocument {
 
   // 6. Bare URLs
   masked = masked.replace(/https?:\/\/[^\s)>\]]+/g, (m) => replaceWithSpacesPreserveNewlines(m));
+
+  // 7. HTML tags (e.g. <img width="100%">, <picture>, <source>, <details>, <br>)
+  masked = masked.replace(/<\/?[A-Za-z][A-Za-z0-9-]*(?:\s+[^<>]*)?\/?>/g, (m) =>
+    replaceWithSpacesPreserveNewlines(m),
+  );
 
   return {
     masked,

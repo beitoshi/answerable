@@ -406,9 +406,35 @@ export function scanBloatWithRules(text: string, rules: ValeRule[]): BloatMatch[
   return matches;
 }
 
+function escapeRegex(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function smartBoundaryRegex(phrase: string, flags: string): RegExp {
+  const escaped = escapeRegex(phrase);
+  const prefix = /^[A-Za-z0-9_]/.test(phrase) ? '\\b' : '';
+  const suffix = /[A-Za-z0-9_]$/.test(phrase) ? '\\b' : '';
+  return new RegExp(`${prefix}${escaped}${suffix}`, flags);
+}
+
+function stripLeadingClausePreserveCase(
+  text: string,
+  pattern: RegExp,
+): { text: string; changed: boolean } {
+  let changed = false;
+  const next = text.replace(pattern, (match: string, trailingNext?: string) => {
+    changed = true;
+    if (!trailingNext) return '';
+    const startedUpper = /^[A-Z]/.test(match);
+    return startedUpper ? trailingNext.toUpperCase() : trailingNext;
+  });
+  return { text: next, changed };
+}
+
 /**
  * Conservatively strips flagged textbook/filler sentences, removes standalone list lead-in
- * prefaces, and applies YAML substitution suggestions without fabricating claims.
+ * prefaces, strips formal transition prefixes, and applies YAML substitution suggestions
+ * in a single pass without fabricating claims.
  */
 export function applyQuickToneFixes(
   text: string,
@@ -427,19 +453,67 @@ export function applyQuickToneFixes(
     }
   }
 
-  // 2. Remove inflated filler clauses and standalone list lead-in prefaces
-  const fillerPhrases = tells
-    .filter((t) => t.category === 'filler' || t.rule === 'ai-tells.ListLeadIn')
-    .map((t) => t.match);
-  for (const phrase of new Set(fillerPhrases)) {
-    if (phrase.includes(';') || phrase.endsWith(':')) {
+  // 2. Remove list lead-in prefaces, formal transitions, filler phrases, and inflated sentences
+  const seenPhrases = new Set<string>();
+  const stageATells = tells.filter(
+    (t) =>
+      t.category === 'filler' ||
+      t.rule === 'ai-tells.ListLeadIn' ||
+      t.rule === 'ai-tells.InflatedSignificance',
+  );
+  for (const t of stageATells) {
+    const phrase = t.match;
+    const dedupeKey = `${t.rule}:${phrase.toLowerCase()}`;
+    if (seenPhrases.has(dedupeKey)) continue;
+    seenPhrases.add(dedupeKey);
+
+    if (t.rule === 'ai-tells.ListLeadIn' && (phrase.includes(';') || phrase.endsWith(':'))) {
       const before = updated;
       updated = updated.replace(phrase, '');
       if (updated !== before) removedCount += 1;
       continue;
     }
-    const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const sentenceWithFiller = new RegExp(`[^.!?\n]*\\b${escaped}\\b[^.!?\n]*[.!?]?[ \t]*`, 'gi');
+
+    const escaped = escapeRegex(phrase);
+    const prefix = /^[A-Za-z0-9_]/.test(phrase) ? '\\b' : '';
+    const suffix = /[A-Za-z0-9_]$/.test(phrase) ? '\\b' : '';
+
+    if (t.rule === 'ai-tells.FormalTransitions') {
+      const transPattern = new RegExp(`${prefix}${escaped}${suffix}[ \\t]*([A-Za-z])?`, 'gi');
+      const res = stripLeadingClausePreserveCase(updated, transPattern);
+      if (res.changed) {
+        updated = res.text;
+        removedCount += 1;
+      }
+      continue;
+    }
+
+    if (t.rule === 'ai-tells.FillerPhrases') {
+      if (phrase.toLowerCase() === 'in order to') {
+        const before = updated;
+        updated = updated.replace(smartBoundaryRegex(phrase, 'gi'), (m) =>
+          preserveCase(m, 'to'),
+        );
+        if (updated !== before) removedCount += 1;
+        continue;
+      }
+      const fillerPattern = new RegExp(
+        `${prefix}${escaped}${suffix}(?:\\s+that\\b|,)?[ \\t]*([A-Za-z])?`,
+        'gi',
+      );
+      const res = stripLeadingClausePreserveCase(updated, fillerPattern);
+      if (res.changed) {
+        updated = res.text;
+        removedCount += 1;
+      }
+      continue;
+    }
+
+    // SycophancyAndHedging and InflatedSignificance: strip the enclosing filler sentence
+    const sentenceWithFiller = new RegExp(
+      `[^.!?\\n]*${prefix}${escaped}${suffix}[^.!?\\n]*[.!?]?[ \\t]*`,
+      'gi',
+    );
     const before = updated;
     updated = updated.replace(sentenceWithFiller, '');
     if (updated !== before) removedCount += 1;
@@ -454,8 +528,7 @@ export function applyQuickToneFixes(
     const key = sub.match.toLowerCase();
     if (seenMatches.has(key)) continue;
     seenMatches.add(key);
-    const escaped = sub.match.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const pattern = new RegExp(`\\b${escaped}\\b`, 'g');
+    const pattern = smartBoundaryRegex(sub.match, 'g');
     const before = updated;
     updated = updated.replace(pattern, sub.suggestion!);
     if (updated !== before) removedCount += 1;
@@ -489,6 +562,21 @@ export function applySingleStageAFix(
       if (idx !== -1) {
         updated = updated.slice(0, idx) + target.suggestion + updated.slice(idx + target.match.length);
         return { text: updated, removedCount: 1 };
+      }
+    }
+    if (target.match.endsWith(',')) {
+      const idx = updated.indexOf(target.match);
+      if (idx !== -1) {
+        const before = updated.slice(0, idx);
+        const after = updated.slice(idx + target.match.length).replace(/^[ \t]+/, '');
+        const startedUpper = /^[A-Z]/.test(target.match);
+        const fixedAfter = startedUpper && /^[a-z]/.test(after)
+          ? after[0].toUpperCase() + after.slice(1)
+          : after;
+        return {
+          text: (before + fixedAfter).replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim(),
+          removedCount: 1,
+        };
       }
     }
     if (updated.includes(target.match)) {

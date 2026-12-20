@@ -125,6 +125,13 @@ test('ui-server enforces Host/Origin security checks, serves /web assets with CS
     assert.equal(res.status, 200, `Expected 200 for ${asset}`);
     assert.ok(res.headers['content-security-policy'], `Missing CSP header on ${asset}`);
     assert.equal(res.headers['x-content-type-options'], 'nosniff');
+    if (asset === '/') {
+      assert.ok(res.body.includes('value="advisory"'), 'Expected Security Advisory sample option');
+    }
+    if (asset === '/web/app.js') {
+      assert.ok(res.body.includes('answerable-workbench-draft-v1'), 'Expected localStorage draft persistence key');
+      assert.ok(res.body.includes('SAMPLE_ADVISORY'), 'Expected synthetic security advisory sample');
+    }
   }
 
   // Per-item Stage A fix
