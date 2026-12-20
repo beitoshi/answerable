@@ -14,6 +14,7 @@
     "test": "node --test test/*.test.ts",
     "benchmark": "node --test test/benchmark.test.ts",
     "answerable": "node bin/answerable.js",
-    "ui": "node bin/answerable.js ui"
+    "ui": "node bin/answerable.js ui",
+    "build:pages": "node scripts/build-pages.ts"
   }
 }

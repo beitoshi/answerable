@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+export { hashText } from './hash.ts';
 
 export interface MaskedDocument {
   masked: string;
@@ -74,11 +74,6 @@ export function countWords(text: string): number {
   const cleaned = text.trim();
   if (!cleaned) return 0;
   return cleaned.split(/\s+/).length;
-}
-
-export function hashText(input: string): string {
-  const normalized = input.replace(/\s+/g, ' ').trim();
-  return createHash('sha256').update(normalized).digest('hex');
 }
 
 export interface IgnoreDirectives {

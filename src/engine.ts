@@ -14,15 +14,10 @@ import type {
 } from './types.ts';
 import { checkGroundedSpecifics, validateAnswer } from './validator.ts';
 
+import { stageAKeyForBloat, stageAKeyForTell } from './vale-core.ts';
 import { runTellScan } from './vale-runner.ts';
 
-export function stageAKeyForTell(t: { rule: string; match: string }): string {
-  return `tell:${t.rule}:${t.match.toLowerCase()}`;
-}
-
-export function stageAKeyForBloat(b: { sentence: string }): string {
-  return `bloat:${b.sentence.trim().toLowerCase()}`;
-}
+export { stageAKeyForBloat, stageAKeyForTell };
 
 export interface AnalyzeOptions {
   profile?: Profile;
