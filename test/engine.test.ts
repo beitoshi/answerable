@@ -78,15 +78,23 @@ test('receipts persist and verify without storing raw answers, and PR footer ver
   }
 });
 
-async function invokeUi(method: string, url: string, body?: unknown): Promise<{ status: number; body: string }> {
+async function invokeUi(
+  method: string,
+  url: string,
+  body?: unknown,
+  headers: Record<string, string> = {},
+): Promise<{ status: number; body: string; headers: Record<string, string> }> {
   const req = new PassThrough() as unknown as IncomingMessage;
   req.method = method;
   req.url = url;
+  req.headers = headers;
   const chunks: Buffer[] = [];
   let status = 200;
+  let respHeaders: Record<string, string> = {};
   const res = {
-    writeHead(code: number) {
+    writeHead(code: number, hdrs?: Record<string, string>) {
       status = code;
+      if (hdrs) respHeaders = hdrs;
       return this;
     },
     end(data?: string | Buffer) {
@@ -100,7 +108,7 @@ async function invokeUi(method: string, url: string, body?: unknown): Promise<{ 
   }
   (req as unknown as PassThrough).end();
   await done;
-  return { status, body: Buffer.concat(chunks).toString('utf8') };
+  return { status, body: Buffer.concat(chunks).toString('utf8'), headers: respHeaders };
 }
 
 test('local UI request handler serves HTML and analyzes drafts', async () => {
@@ -109,10 +117,14 @@ test('local UI request handler serves HTML and analyzes drafts', async () => {
   assert.ok(home.body.includes('Answerable'));
   assert.ok(home.body.includes('editor-backdrop'));
   assert.ok(home.body.includes('finalBackdrop'));
-  assert.ok(home.body.includes('Edit sentence'));
-  assert.ok(home.body.includes('Keep as-is'));
-  assert.ok(home.body.includes('Cut sentence'));
-  assert.ok(home.body.includes('renderBackdrop'));
+  assert.ok(home.body.includes('/web/app.js'));
+
+  const appJs = await invokeUi('GET', '/web/app.js');
+  assert.equal(appJs.status, 200);
+  assert.ok(appJs.body.includes('Edit sentence'));
+  assert.ok(appJs.body.includes('Keep as-is'));
+  assert.ok(appJs.body.includes('Cut sentence'));
+  assert.ok(appJs.body.includes('renderBackdrop'));
 
   const svgIcon = await invokeUi('GET', '/assets/icon.svg');
   assert.equal(svgIcon.status, 200);

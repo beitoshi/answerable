@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Answerable | Local Workbench</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/icon.svg?v=2">
+  <link rel="stylesheet" href="/web/styles.css">
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <img src="/assets/icon.svg?v=2" alt="Answerable">
+      <div>
+        <h1>Answerable</h1>
+        <span>Paste-to-Report Workbench</span>
+      </div>
+    </div>
+    <div class="toolbar">
+      <select id="profile" aria-label="Document profile">
+        <option value="finding">Profile: Pentest Finding</option>
+        <option value="pr">Profile: PR Description</option>
+        <option value="adr">Profile: ADR / RFC</option>
+        <option value="doc">Profile: Docs / README</option>
+        <option value="memo">Profile: Memo</option>
+        <option value="email">Profile: Email</option>
+        <option value="commit">Profile: Commit Message</option>
+      </select>
+      <select id="mode" aria-label="Scan mode">
+        <option value="quick">Mode: Quick (2)</option>
+        <option value="default" selected>Mode: Default (4)</option>
+        <option value="strict">Mode: Strict (All)</option>
+      </select>
+      <select id="sampleSelect" aria-label="Load sample draft">
+        <option value="">Load sample...</option>
+        <option value="finding">Pentest Finding (IDOR)</option>
+        <option value="pr">PR Description (Rate Limit)</option>
+      </select>
+      <button id="engineBtn" type="button" class="engine-pill local" aria-haspopup="dialog" aria-controls="settingsModal">100% Local (Offline)</button>
+      <button id="themeBtn" type="button" aria-label="Toggle color theme">Dark Mode</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="panel panel-sticky">
+      <div class="panel-header">
+        <h2 class="panel-title">1. Paste Raw AI Output</h2>
+        <span class="meta" id="wordStats">0 words</span>
+      </div>
+      <div id="errorBanner" class="error-banner" role="alert" hidden></div>
+      <div class="editor-wrap editor-wrap-tall">
+        <div id="editorBackdrop" class="editor-backdrop" aria-hidden="true"></div>
+        <textarea id="draftInput" placeholder="Paste AI-generated text here (Cmd/Ctrl+Enter to scan)..."></textarea>
+      </div>
+      <div class="action-row">
+        <button id="clearBtn" type="button">Clear</button>
+        <button id="analyzeBtn" class="primary" type="button">Scan Tells, Bloat &amp; Claims</button>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-header">
+        <h2 class="panel-title">2. Flag &amp; Defend</h2>
+        <span class="pill fail" id="gateBadge" aria-live="polite">Not scanned</span>
+      </div>
+      <div id="resultsArea" class="results-list meta">Paste a draft on the left (or pick a sample in the header) and click "Scan Tells, Bloat &amp; Claims".</div>
+
+      <div class="final-section">
+        <div class="panel-header">
+          <div class="section-title-group">
+            <h3 class="panel-title" style="font-size:14px;">3. Final Output (Ready for Word)</h3>
+            <span class="meta" id="finalStats"></span>
+          </div>
+          <div class="tab-group" role="tablist" aria-label="Output view mode">
+            <button id="tabClean" type="button" class="tab-btn active" role="tab" aria-selected="true">Clean Text</button>
+            <button id="tabDiff" type="button" class="tab-btn" role="tab" aria-selected="false">Diff View</button>
+          </div>
+        </div>
+        <div id="manualEditNotice" class="manual-notice" hidden>
+          <span>Manual edits preserved in Final Output.</span>
+          <button id="resetFinalBtn" type="button" class="link-btn">Reset to auto-patched</button>
+        </div>
+        <div id="cleanOutputWrap" class="editor-wrap">
+          <div id="finalBackdrop" class="editor-backdrop" aria-hidden="true"></div>
+          <textarea id="finalOutput" class="final-textarea" placeholder="Your cleaned and defended text will appear here..."></textarea>
+        </div>
+        <div id="diffOutputWrap" class="diff-view" hidden></div>
+      </div>
+
+      <div class="gate-bar">
+        <span class="meta" id="gateDetail" aria-live="polite"></span>
+        <div class="btn-group">
+          <button id="copyMdBtn" type="button" disabled>Copy Markdown</button>
+          <button id="copyWordBtn" class="emerald" type="button" disabled>Copy for Word</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="settingsBackdrop" class="modal-backdrop" hidden>
+    <div id="settingsModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+      <div class="panel-header">
+        <h2 id="settingsTitle" class="panel-title">LLM Engine &amp; Privacy Settings</h2>
+        <button id="closeSettingsBtn" type="button" aria-label="Close settings">Close</button>
+      </div>
+      <p class="meta" style="margin:0;">Settings are stored locally in <code>~/.config/answerable/config.json</code> (mode 0600). Confidential pentest findings should stay on Offline or Local Ollama.</p>
+
+      <label class="field-label" for="settingProvider">Provider</label>
+      <select id="settingProvider">
+        <option value="none">Offline (deterministic rules, 100% local)</option>
+        <option value="ollama">Local Ollama (100% local LLM)</option>
+        <option value="openai">OpenAI (cloud BYO key)</option>
+        <option value="anthropic">Anthropic (cloud BYO key)</option>
+        <option value="gemini">Gemini (cloud BYO key)</option>
+      </select>
+
+      <div id="ollamaFields" class="settings-group" hidden>
+        <label class="field-label" for="settingBaseUrl">Ollama Base URL</label>
+        <div class="inline-row">
+          <input id="settingBaseUrl" type="text" placeholder="http://127.0.0.1:11434">
+          <button id="detectOllamaBtn" type="button">Detect Models</button>
+        </div>
+        <div id="ollamaStatus" class="meta"></div>
+      </div>
+
+      <div id="modelFields" class="settings-group" hidden>
+        <label class="field-label" for="settingModel">Model Name</label>
+        <input id="settingModel" type="text" placeholder="e.g., llama3.2 or gpt-4o-mini">
+      </div>
+
+      <div id="apiKeyFields" class="settings-group" hidden>
+        <label class="field-label" for="settingApiKey">API Key</label>
+        <input id="settingApiKey" type="password" placeholder="Leave blank to keep existing saved key">
+        <div id="apiKeyStatus" class="meta"></div>
+      </div>
+
+      <div class="privacy-callout" id="privacyCallout"></div>
+
+      <div class="action-row">
+        <span id="settingsMsg" class="meta"></span>
+        <button id="saveSettingsBtn" class="primary" type="button">Save Settings</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/web/app.js"></script>
+</body>
+</html>
