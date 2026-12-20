@@ -1,0 +1,195 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="516" viewBox="0 0 960 516" role="img" aria-label="Answerable shared zero-dependency core architecture">
+  
+  <defs>
+    <pattern id="arch-dark-dots" width="20" height="20" patternUnits="userSpaceOnUse">
+      <circle cx="1.5" cy="1.5" r="1.1" fill="#3C4043"/>
+    </pattern>
+    <filter id="arch-dark-shadow" x="-6%" y="-10%" width="112%" height="128%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3.5" flood-color="#000000" flood-opacity="0.32"/>
+    </filter>
+    
+    <marker id="arch-dark-arrow-neutral" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#9AA0A6"/>
+    </marker>
+    
+    <marker id="arch-dark-arrow-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#FBBF24"/>
+    </marker>
+    
+    <marker id="arch-dark-arrow-cobalt" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#60A5FA"/>
+    </marker>
+    
+    <marker id="arch-dark-arrow-emerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#34D399"/>
+    </marker>
+    
+    <marker id="arch-dark-arrow-rose" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#F28B82"/>
+    </marker>
+  </defs>
+
+  <!-- Outer Canvas -->
+  <rect x="0.5" y="0.5" width="959" height="515" rx="16" fill="#1F1F1F" stroke="#3C4043" stroke-width="1"/>
+  <rect x="1" y="1" width="958" height="514" rx="15" fill="url(#arch-dark-dots)"/>
+
+  <!-- Header & Legend -->
+  <text x="36" y="42" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="18" font-weight="700" letter-spacing="-0.02em" fill="#E8EAED">Architecture: One Shared Core, Three Surfaces</text>
+  <g>
+    <circle cx="498" cy="36.5" r="4.5" fill="#5F6368"/>
+    <text x="508" y="40" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="11.5" font-weight="500" fill="#9AA0A6">Core / Rules</text>
+  </g>
+  <g>
+    <circle cx="602" cy="36.5" r="4.5" fill="#FBBF24"/>
+    <text x="612" y="40" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="11.5" font-weight="500" fill="#9AA0A6">Stage A / Skill</text>
+  </g>
+  <g>
+    <circle cx="714" cy="36.5" r="4.5" fill="#60A5FA"/>
+    <text x="724" y="40" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="11.5" font-weight="500" fill="#9AA0A6">Stage B / Local</text>
+  </g>
+  <g>
+    <circle cx="832" cy="36.5" r="4.5" fill="#34D399"/>
+    <text x="842" y="40" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="11.5" font-weight="500" fill="#9AA0A6">Gate / Web</text>
+  </g>
+  <line x1="36" y1="58" x2="924" y2="58" stroke="#3C4043" stroke-width="1"/>
+
+  <!-- Core Container -->
+  <rect x="36" y="78" width="888" height="248" rx="14" fill="rgba(40,41,42,0.55)" stroke="#5F6368" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text x="56" y="103" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="11.5" font-weight="700" letter-spacing="0.06em" fill="#9AA0A6">SHARED ZERO-DEPENDENCY CORE  ·  PURE TYPESCRIPT (ZERO node:* IMPORTS)</text>
+
+  
+    <g filter="url(#arch-dark-shadow)">
+    <rect x="56" y="122" width="158" height="102" rx="10" fill="#28292A" stroke="#5F6368" stroke-width="1.4"/>
+    
+  </g>
+    <g>
+    <rect x="68" y="134" width="48" height="20" rx="10" fill="#303134" stroke="#3C4043" stroke-width="1"/>
+    <text x="92" y="147.5" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="9.5" font-weight="700" letter-spacing="0.03em" fill="#E8EAED">RULES</text>
+  </g>
+    <text x="68" y="175" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12.5" font-weight="700" fill="#E8EAED">rules/*.yml</text>
+    <text x="68" y="195" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="11" fill="#9AA0A6">ai-tells, commits,</text>
+    <text x="68" y="210" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="11" fill="#9AA0A6">and bloat rules</text>
+  
+    <g filter="url(#arch-dark-shadow)">
+    <rect x="228" y="122" width="162" height="102" rx="10" fill="#28292A" stroke="#5F6368" stroke-width="1.4"/>
+    
+  </g>
+    <g>
+    <rect x="240" y="134" width="48" height="20" rx="10" fill="#303134" stroke="#3C4043" stroke-width="1"/>
+    <text x="264" y="147.5" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="9.5" font-weight="700" letter-spacing="0.03em" fill="#E8EAED">SCOPE</text>
+  </g>
+    <text x="240" y="175" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12.5" font-weight="700" fill="#E8EAED">parser + hash</text>
+    <text x="240" y="195" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="11" fill="#9AA0A6">Masking, directives,</text>
+    <text x="240" y="210" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="11" fill="#9AA0A6">pure JS SHA-256</text>
+  
+    <g filter="url(#arch-dark-shadow)">
+    <rect x="404" y="122" width="156" height="102" rx="10" fill="#332B1A" stroke="#FBBF24" stroke-width="1.4"/>
+    
+  </g>
+    <g>
+    <rect x="416" y="134" width="59" height="20" rx="10" fill="#28292A" stroke="#FBBF24" stroke-width="1"/>
+    <text x="445.5" y="147.5" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="9.5" font-weight="700" letter-spacing="0.03em" fill="#FCD34D">STAGE A</text>
+  </g>
+    <text x="416" y="175" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12.5" font-weight="700" fill="#E8EAED">vale-core.ts</text>
+    <text x="416" y="195" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="11" fill="#9AA0A6">YAML rule runner</text>
+    <text x="416" y="210" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="11" fill="#9AA0A6">+ Stage A fixes</text>
+  
+    <g filter="url(#arch-dark-shadow)">
+    <rect x="574" y="122" width="162" height="102" rx="10" fill="#1E2B42" stroke="#60A5FA" stroke-width="1.4"/>
+    
+  </g>
+    <g>
+    <rect x="586" y="134" width="59" height="20" rx="10" fill="#28292A" stroke="#60A5FA" stroke-width="1"/>
+    <text x="615.5" y="147.5" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="9.5" font-weight="700" letter-spacing="0.03em" fill="#93C5FD">STAGE B</text>
+  </g>
+    <text x="586" y="175" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12.5" font-weight="700" fill="#E8EAED">claims-core.ts</text>
+    <text x="586" y="195" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="11" fill="#9AA0A6">Hard-wrap parser</text>
+    <text x="586" y="210" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="11" fill="#9AA0A6">+ --diff matching</text>
+  
+    <g filter="url(#arch-dark-shadow)">
+    <rect x="750" y="122" width="154" height="102" rx="10" fill="#1B332A" stroke="#34D399" stroke-width="1.4"/>
+    
+  </g>
+    <g>
+    <rect x="762" y="134" width="48" height="20" rx="10" fill="#28292A" stroke="#34D399" stroke-width="1"/>
+    <text x="786" y="147.5" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="9.5" font-weight="700" letter-spacing="0.03em" fill="#6EE7B7">GATE</text>
+  </g>
+    <text x="762" y="175" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12.5" font-weight="700" fill="#E8EAED">validator + patch</text>
+    <text x="762" y="195" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="11" fill="#9AA0A6">Profile specifics,</text>
+    <text x="762" y="210" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="11" fill="#9AA0A6">exact offsets</text>
+  
+
+  <!-- Converging connectors into engine-core.ts -->
+  <path d="M 135 224 L 135 238 L 320 238 L 320 250" fill="none" stroke="#9AA0A6" stroke-width="1.5" marker-end="url(#arch-dark-arrow-neutral)"/>
+  <path d="M 309 224 L 309 233 L 395 233 L 395 250" fill="none" stroke="#9AA0A6" stroke-width="1.5" marker-end="url(#arch-dark-arrow-neutral)"/>
+  <line x1="482" y1="224" x2="482" y2="250" stroke="#FBBF24" stroke-width="1.6" marker-end="url(#arch-dark-arrow-amber)"/>
+  <path d="M 655 224 L 655 233 L 569 233 L 569 250" fill="none" stroke="#60A5FA" stroke-width="1.6" marker-end="url(#arch-dark-arrow-cobalt)"/>
+  <path d="M 827 224 L 827 238 L 644 238 L 644 250" fill="none" stroke="#34D399" stroke-width="1.6" marker-end="url(#arch-dark-arrow-emerald)"/>
+
+  <!-- Hub Card: engine-core.ts -->
+  <g filter="url(#arch-dark-shadow)">
+    <rect x="250" y="254" width="460" height="56" rx="11" fill="#28292A" stroke="#5F6368" stroke-width="1.8"/>
+    
+  </g>
+  <text x="480" y="279" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="14" font-weight="700" fill="#E8EAED">src/engine-core.ts</text>
+  <text x="480" y="297" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="11.5" fill="#9AA0A6">Unified offline analysis, Stage A fixes, patching &amp; ship gate</text>
+
+  <!-- Connectors from Core to 3 Surfaces -->
+  <path d="M 370 310 L 370 352 L 180 352 L 180 374" fill="none" stroke="#34D399" stroke-width="2" marker-end="url(#arch-dark-arrow-emerald)"/>
+  <g>
+    <rect x="199" y="342" width="138" height="20" rx="10" fill="#1B332A" stroke="#34D399" stroke-width="1"/>
+    <text x="268" y="355.5" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="9.5" font-weight="700" fill="#6EE7B7">stripTypeScriptTypes</text>
+  </g>
+
+  <line x1="480" y1="310" x2="480" y2="374" stroke="#60A5FA" stroke-width="2" marker-end="url(#arch-dark-arrow-cobalt)"/>
+  <g>
+    <rect x="444.5" y="342" width="71" height="20" rx="10" fill="#1E2B42" stroke="#60A5FA" stroke-width="1"/>
+    <text x="480" y="355.5" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="9.5" font-weight="700" fill="#93C5FD">native TS</text>
+  </g>
+
+  <path d="M 790 326 L 790 374" fill="none" stroke="#FBBF24" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#arch-dark-arrow-amber)"/>
+  <g>
+    <rect x="742.5" y="342" width="95" height="20" rx="10" fill="#332B1A" stroke="#FBBF24" stroke-width="1"/>
+    <text x="790" y="355.5" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="9.5" font-weight="700" fill="#FCD34D">same workflow</text>
+  </g>
+
+  <!-- Surface 1: GitHub Pages (Emerald) -->
+  <g filter="url(#arch-dark-shadow)">
+    <rect x="36" y="378" width="288" height="114" rx="12" fill="#1B332A" stroke="#34D399" stroke-width="1.4"/>
+    <rect x="36" y="379" width="6" height="112" rx="3" fill="#34D399"/>
+  </g>
+  <g>
+    <rect x="56" y="392" width="106" height="20" rx="10" fill="#28292A" stroke="#34D399" stroke-width="1"/>
+    <text x="109" y="405.5" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="9.5" font-weight="700" letter-spacing="0.03em" fill="#6EE7B7">100% IN-BROWSER</text>
+  </g>
+  <text x="56" y="432" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="15.5" font-weight="700" fill="#E8EAED">GitHub Pages Web App</text>
+  <text x="56" y="453" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10.5" fill="#9AA0A6">dist-pages/ + rules-bundle.json</text>
+  <text x="56" y="472" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="11.5" fill="#9AA0A6">Zero uploads, offline ES modules</text>
+
+  <!-- Surface 2: CLI & Local Workbench (Cobalt) -->
+  <g filter="url(#arch-dark-shadow)">
+    <rect x="336" y="378" width="288" height="114" rx="12" fill="#1E2B42" stroke="#60A5FA" stroke-width="1.4"/>
+    <rect x="336" y="379" width="6" height="112" rx="3" fill="#60A5FA"/>
+  </g>
+  <g>
+    <rect x="356" y="392" width="89" height="20" rx="10" fill="#28292A" stroke="#60A5FA" stroke-width="1"/>
+    <text x="400.5" y="405.5" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="9.5" font-weight="700" letter-spacing="0.03em" fill="#93C5FD">NODE &gt;= 22.6</text>
+  </g>
+  <text x="356" y="432" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="15.5" font-weight="700" fill="#E8EAED">CLI &amp; Local Workbench</text>
+  <text x="356" y="453" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10.5" fill="#9AA0A6">npm run ui (127.0.0.1 + CSP)</text>
+  <text x="356" y="472" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="11.5" fill="#9AA0A6">check / paste, Ollama, BYO LLM, receipts</text>
+
+  <!-- Surface 3: Agent Skill (Amber) -->
+  <g filter="url(#arch-dark-shadow)">
+    <rect x="636" y="378" width="288" height="114" rx="12" fill="#332B1A" stroke="#FBBF24" stroke-width="1.4"/>
+    <rect x="636" y="379" width="6" height="112" rx="3" fill="#FBBF24"/>
+  </g>
+  <g>
+    <rect x="656" y="392" width="95" height="20" rx="10" fill="#28292A" stroke="#FBBF24" stroke-width="1"/>
+    <text x="703.5" y="405.5" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="9.5" font-weight="700" letter-spacing="0.03em" fill="#FCD34D">CODING AGENTS</text>
+  </g>
+  <text x="656" y="432" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="15.5" font-weight="700" fill="#E8EAED">Agent Skill</text>
+  <text x="656" y="453" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10.5" fill="#9AA0A6">skills/answerable/SKILL.md</text>
+  <text x="656" y="472" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="11.5" fill="#9AA0A6">Interactive Flag &amp; Defend coaching</text>
+</svg>

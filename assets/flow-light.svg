@@ -1,0 +1,209 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="568" viewBox="0 0 960 568" role="img" aria-label="Answerable two-stage Flag, Defend, Ship flow">
+  
+  <defs>
+    <pattern id="flow-light-dots" width="20" height="20" patternUnits="userSpaceOnUse">
+      <circle cx="1.5" cy="1.5" r="1.1" fill="#DADCE0"/>
+    </pattern>
+    <filter id="flow-light-shadow" x="-6%" y="-10%" width="112%" height="128%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3.5" flood-color="#000000" flood-opacity="0.08"/>
+    </filter>
+    
+    <marker id="flow-light-arrow-neutral" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#80868B"/>
+    </marker>
+    
+    <marker id="flow-light-arrow-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#F59E0B"/>
+    </marker>
+    
+    <marker id="flow-light-arrow-cobalt" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#2563EB"/>
+    </marker>
+    
+    <marker id="flow-light-arrow-emerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#10B981"/>
+    </marker>
+    
+    <marker id="flow-light-arrow-rose" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#D93025"/>
+    </marker>
+  </defs>
+
+  <!-- Outer Canvas -->
+  <rect x="0.5" y="0.5" width="959" height="567" rx="16" fill="#F8F9FA" stroke="#DADCE0" stroke-width="1"/>
+  <rect x="1" y="1" width="958" height="566" rx="15" fill="url(#flow-light-dots)"/>
+
+  <!-- Header & Legend -->
+  <text x="36" y="42" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="18" font-weight="700" letter-spacing="-0.02em" fill="#202124">Two-Stage Writing Coach Flow</text>
+  <g>
+    <circle cx="350" cy="36.5" r="4.5" fill="#BDC1C6"/>
+    <text x="360" y="40" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="11.5" font-weight="500" fill="#5F6368">Input / Parse</text>
+  </g>
+  <g>
+    <circle cx="462" cy="36.5" r="4.5" fill="#F59E0B"/>
+    <text x="472" y="40" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="11.5" font-weight="500" fill="#5F6368">Stage A: Tells &amp; Bloat</text>
+  </g>
+  <g>
+    <circle cx="620" cy="36.5" r="4.5" fill="#2563EB"/>
+    <text x="630" y="40" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="11.5" font-weight="500" fill="#5F6368">Stage B: Claim Defense</text>
+  </g>
+  <g>
+    <circle cx="786" cy="36.5" r="4.5" fill="#10B981"/>
+    <text x="796" y="40" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="11.5" font-weight="500" fill="#5F6368">PASS</text>
+  </g>
+  <g>
+    <circle cx="852" cy="36.5" r="4.5" fill="#D93025"/>
+    <text x="862" y="40" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="11.5" font-weight="500" fill="#5F6368">FAIL</text>
+  </g>
+  <line x1="36" y1="58" x2="924" y2="58" stroke="#DADCE0" stroke-width="1"/>
+
+  <!-- LOOPBACK GUTTER (FAIL -> INPUT) -->
+  <path d="M 102 501 L 56 501 L 56 124 L 98 124" fill="none" stroke="#D93025" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#flow-light-arrow-rose)"/>
+  <g>
+    <rect x="30" y="302" width="52" height="20" rx="10" fill="#FCE8E6" stroke="#D93025" stroke-width="1"/>
+    <text x="56" y="315.5" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="9.5" font-weight="700" fill="#B91C1C">REVISE</text>
+  </g>
+
+  <!-- ROW 1: INPUT -> 1. PARSE & SCOPE -->
+  <g filter="url(#flow-light-shadow)">
+    <rect x="102" y="82" width="320" height="84" rx="12" fill="#FFFFFF" stroke="#DADCE0" stroke-width="1.4"/>
+    <rect x="102" y="83" width="6" height="82" rx="3" fill="#BDC1C6"/>
+  </g>
+  <g>
+    <rect x="122" y="95" width="51" height="20" rx="10" fill="#F1F3F4" stroke="#DADCE0" stroke-width="1"/>
+    <text x="147.5" y="108.5" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="10.5" font-weight="700" letter-spacing="0.03em" fill="#3C4043">INPUT</text>
+  </g>
+  <text x="122" y="135" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="15" font-weight="700" fill="#202124">AI Draft + Profile</text>
+  <text x="122" y="153" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" fill="#5F6368">finding, pr, adr, doc  (+ --diff)</text>
+
+  <line x1="422" y1="124" x2="494" y2="124" stroke="#80868B" stroke-width="2" marker-end="url(#flow-light-arrow-neutral)"/>
+
+  <g filter="url(#flow-light-shadow)">
+    <rect x="498" y="82" width="420" height="84" rx="12" fill="#FFFFFF" stroke="#DADCE0" stroke-width="1.4"/>
+    <rect x="498" y="83" width="6" height="82" rx="3" fill="#BDC1C6"/>
+  </g>
+  <g>
+    <rect x="518" y="95" width="122" height="20" rx="10" fill="#F1F3F4" stroke="#DADCE0" stroke-width="1"/>
+    <text x="579" y="108.5" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="10.5" font-weight="700" letter-spacing="0.03em" fill="#3C4043">1. PARSE &amp; SCOPE</text>
+  </g>
+  <text x="518" y="135" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="15" font-weight="700" fill="#202124">Mask Non-Prose &amp; Read Headers</text>
+  <text x="518" y="153" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="11.5" fill="#5F6368">Ignore code, URLs, quotes; extract advisory metadata</text>
+
+  <!-- Connector 1 -> 2 -->
+  <path d="M 708 166 L 708 184 L 278 184 L 278 202" fill="none" stroke="#80868B" stroke-width="2" marker-end="url(#flow-light-arrow-neutral)"/>
+
+  <!-- ROW 2: STAGE A (AMBER) -->
+  <g filter="url(#flow-light-shadow)">
+    <rect x="102" y="206" width="352" height="88" rx="12" fill="#FEF7E0" stroke="#F59E0B" stroke-width="1.4"/>
+    <rect x="102" y="207" width="6" height="86" rx="3" fill="#F59E0B"/>
+  </g>
+  <g>
+    <rect x="122" y="220" width="83" height="20" rx="10" fill="#FFFFFF" stroke="#F59E0B" stroke-width="1"/>
+    <text x="163.5" y="233.5" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="10.5" font-weight="700" letter-spacing="0.03em" fill="#B45309">2. STAGE A</text>
+  </g>
+  <text x="122" y="259" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="15" font-weight="700" fill="#202124">Tell &amp; Bloat Scan</text>
+  <text x="122" y="278" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="11.5" fill="#5F6368">13 Vale YAML rules + textbook rambling checks</text>
+
+  <line x1="454" y1="250" x2="546" y2="250" stroke="#F59E0B" stroke-width="2" marker-end="url(#flow-light-arrow-amber)"/>
+  <g>
+    <rect x="477" y="222" width="46" height="20" rx="10" fill="#FEF7E0" stroke="#F59E0B" stroke-width="1"/>
+    <text x="500" y="235.5" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="9.5" font-weight="700" fill="#B45309">FOUND</text>
+  </g>
+
+  <g filter="url(#flow-light-shadow)">
+    <rect x="550" y="206" width="368" height="88" rx="12" fill="#FEF7E0" stroke="#F59E0B" stroke-width="1.4"/>
+    
+  </g>
+  <g>
+    <rect x="570" y="220" width="103" height="20" rx="10" fill="#FFFFFF" stroke="#F59E0B" stroke-width="1"/>
+    <text x="621.5" y="233.5" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="10.5" font-weight="700" letter-spacing="0.03em" fill="#B45309">QUICK CLEANUP</text>
+  </g>
+  <text x="570" y="259" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="15" font-weight="700" fill="#202124">Strip Slop &amp; Padding</text>
+  <text x="570" y="278" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="11.5" fill="#5F6368">Fix All, per-item Use / Cut, or Dismiss with Undo</text>
+
+  <!-- Connectors 2 -> 3 -->
+  <line x1="278" y1="294" x2="278" y2="332" stroke="#F59E0B" stroke-width="2" marker-end="url(#flow-light-arrow-amber)"/>
+  <g>
+    <rect x="255" y="303" width="46" height="20" rx="10" fill="#FFFFFF" stroke="#DADCE0" stroke-width="1"/>
+    <text x="278" y="316.5" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="9.5" font-weight="700" fill="#5F6368">CLEAN</text>
+  </g>
+
+  <path d="M 734 294 L 734 316 L 348 316 L 348 332" fill="none" stroke="#F59E0B" stroke-width="2" marker-end="url(#flow-light-arrow-amber)"/>
+
+  <!-- ROW 3: STAGE B (COBALT) -->
+  <g filter="url(#flow-light-shadow)">
+    <rect x="102" y="336" width="352" height="92" rx="12" fill="#E8F0FE" stroke="#2563EB" stroke-width="1.4"/>
+    <rect x="102" y="337" width="6" height="90" rx="3" fill="#2563EB"/>
+  </g>
+  <g>
+    <rect x="122" y="350" width="83" height="20" rx="10" fill="#FFFFFF" stroke="#2563EB" stroke-width="1"/>
+    <text x="163.5" y="363.5" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="10.5" font-weight="700" letter-spacing="0.03em" fill="#1D4ED8">3. STAGE B</text>
+  </g>
+  <text x="122" y="389" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="15" font-weight="700" fill="#202124">Claim Extraction &amp; Triage</text>
+  <text x="122" y="408" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="11.5" fill="#5F6368">Metrics, CVEs, scope, attestations, commit hashes</text>
+
+  <line x1="454" y1="382" x2="546" y2="382" stroke="#2563EB" stroke-width="2" marker-end="url(#flow-light-arrow-cobalt)"/>
+
+  <g filter="url(#flow-light-shadow)">
+    <rect x="550" y="336" width="368" height="92" rx="12" fill="#E8F0FE" stroke="#2563EB" stroke-width="1.4"/>
+    
+  </g>
+  <g>
+    <rect x="570" y="350" width="148" height="20" rx="10" fill="#FFFFFF" stroke="#2563EB" stroke-width="1"/>
+    <text x="644" y="363.5" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="10.5" font-weight="700" letter-spacing="0.03em" fill="#1D4ED8">4. HUMAN DEFEND LOOP</text>
+  </g>
+  <text x="570" y="385" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="14.5" font-weight="700" fill="#202124">Account for Every Flagged Claim</text>
+  <!-- 3 mode chips -->
+  <rect x="570" y="396" width="96" height="22" rx="11" fill="#FFFFFF" stroke="#2563EB" stroke-width="1"/>
+  <text x="618" y="411" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="10.5" font-weight="600" fill="#1D4ED8">Edit sentence</text>
+  <rect x="674" y="396" width="84" height="22" rx="11" fill="#FFFFFF" stroke="#2563EB" stroke-width="1"/>
+  <text x="716" y="411" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="10.5" font-weight="600" fill="#1D4ED8">Keep as-is</text>
+  <rect x="766" y="396" width="94" height="22" rx="11" fill="#FFFFFF" stroke="#2563EB" stroke-width="1"/>
+  <text x="813" y="411" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="10.5" font-weight="600" fill="#1D4ED8">Cut sentence</text>
+
+  <!-- Connector 4 -> 5 -->
+  <path d="M 734 428 L 734 446 L 456 446 L 456 458" fill="none" stroke="#2563EB" stroke-width="2" marker-end="url(#flow-light-arrow-cobalt)"/>
+
+  <!-- ROW 4: FAIL <- 5. SHIP GATE -> PASS -->
+  <g filter="url(#flow-light-shadow)">
+    <rect x="102" y="462" width="166" height="78" rx="12" fill="#FCE8E6" stroke="#D93025" stroke-width="1.4"/>
+    
+  </g>
+  <g>
+    <rect x="120" y="474" width="48" height="20" rx="10" fill="#FFFFFF" stroke="#D93025" stroke-width="1"/>
+    <text x="144" y="487.5" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="10.5" font-weight="700" letter-spacing="0.03em" fill="#B91C1C">FAIL</text>
+  </g>
+  <text x="120" y="510" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="13.5" font-weight="700" fill="#202124">Revise Draft</text>
+  <text x="120" y="527" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="10.5" fill="#5F6368">Edit or defend claims</text>
+
+  <line x1="316" y1="501" x2="272" y2="501" stroke="#D93025" stroke-width="2" marker-end="url(#flow-light-arrow-rose)"/>
+
+  <g filter="url(#flow-light-shadow)">
+    <rect x="316" y="462" width="280" height="78" rx="12" fill="#FFFFFF" stroke="#BDC1C6" stroke-width="1.8"/>
+    
+  </g>
+  <g>
+    <rect x="336" y="474" width="96" height="20" rx="10" fill="#F1F3F4" stroke="#DADCE0" stroke-width="1"/>
+    <text x="384" y="487.5" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="10.5" font-weight="700" letter-spacing="0.03em" fill="#3C4043">5. SHIP GATE</text>
+  </g>
+  <text x="336" y="510" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="13.5" font-weight="700" fill="#202124">All Checks Satisfied?</text>
+  <text x="336" y="527" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="10.5" fill="#5F6368">0 tells · 0 bloat · 0 unsupported · specifics</text>
+
+  <line x1="596" y1="501" x2="648" y2="501" stroke="#10B981" stroke-width="2" marker-end="url(#flow-light-arrow-emerald)"/>
+  <g>
+    <rect x="601" y="473" width="42" height="20" rx="10" fill="#E6F4EA" stroke="#10B981" stroke-width="1"/>
+    <text x="622" y="486.5" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="9.5" font-weight="700" fill="#047857">PASS</text>
+  </g>
+
+  <g filter="url(#flow-light-shadow)">
+    <rect x="652" y="462" width="266" height="78" rx="12" fill="#E6F4EA" stroke="#10B981" stroke-width="1.4"/>
+    <rect x="652" y="463" width="6" height="76" rx="3" fill="#10B981"/>
+  </g>
+  <g>
+    <rect x="672" y="474" width="83" height="20" rx="10" fill="#FFFFFF" stroke="#10B981" stroke-width="1"/>
+    <text x="713.5" y="487.5" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="10.5" font-weight="700" letter-spacing="0.03em" fill="#047857">SHIP READY</text>
+  </g>
+  <text x="672" y="510" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="13.5" font-weight="700" fill="#202124">Copy for Word &amp; Diff View</text>
+  <text x="672" y="527" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif" font-size="10.5" fill="#5F6368">Markdown export or sha256 receipt</text>
+</svg>
