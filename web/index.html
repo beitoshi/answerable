@@ -50,16 +50,20 @@
       </div>
       <div id="errorBanner" class="error-banner" role="alert" hidden></div>
       <div id="warningBanner" class="warning-banner" role="status" hidden></div>
+      <div id="clearUndoNotice" class="manual-notice" role="status" hidden>
+        <span>Draft cleared.</span>
+        <button id="undoClearBtn" type="button" class="link-btn">Undo clear</button>
+      </div>
       <div class="editor-wrap editor-wrap-tall">
         <div id="editorBackdrop" class="editor-backdrop" aria-hidden="true"></div>
-        <textarea id="draftInput" placeholder="Paste AI-generated text here (Cmd/Ctrl+Enter to scan)..."></textarea>
+        <textarea id="draftInput" aria-label="Raw AI output draft" placeholder="Paste AI-generated text here (Cmd/Ctrl+Enter to scan)..."></textarea>
       </div>
       <details id="groundTruthBox" class="ground-truth-box">
         <summary>
           <span>Optional: Attach Ground Truth (git diff, Burp/curl log, PoC output)</span>
           <span id="groundTruthStatus" class="meta"></span>
         </summary>
-        <textarea id="groundTruthInput" class="ground-truth-textarea" placeholder="Paste git diff, HTTP trace, or raw tool output to cross-check endpoints, files, HTTP codes, CVEs, and commit hashes offline..."></textarea>
+        <textarea id="groundTruthInput" class="ground-truth-textarea" aria-label="Ground truth reference log or git diff" placeholder="Paste git diff, HTTP trace, or raw tool output to cross-check endpoints, files, HTTP codes, CVEs, and commit hashes offline..."></textarea>
       </details>
       <div class="action-row">
         <button id="clearBtn" type="button">Clear</button>
@@ -69,8 +73,15 @@
 
     <section class="panel">
       <div class="panel-header">
-        <h2 class="panel-title">2. Flag &amp; Defend</h2>
+        <div class="section-title-group">
+          <h2 class="panel-title">2. Flag &amp; Defend</h2>
+          <span class="meta" id="claimProgress" aria-live="polite"></span>
+        </div>
         <span class="pill fail" id="gateBadge" aria-live="polite">Not scanned</span>
+      </div>
+      <div id="staleScanNotice" class="manual-notice" role="status" hidden>
+        <span>Draft or ground truth changed since last scan.</span>
+        <button id="rescanBtn" type="button" class="link-btn">Re-scan now</button>
       </div>
       <div id="resultsArea" class="results-list meta">Paste a draft on the left (or pick a sample in the header) and click "Scan Tells, Bloat &amp; Claims".</div>
 
@@ -81,19 +92,19 @@
             <span class="meta" id="finalStats"></span>
           </div>
           <div class="tab-group" role="tablist" aria-label="Output view mode">
-            <button id="tabClean" type="button" class="tab-btn active" role="tab" aria-selected="true">Clean Text</button>
-            <button id="tabDiff" type="button" class="tab-btn" role="tab" aria-selected="false">Diff View</button>
+            <button id="tabClean" type="button" class="tab-btn active" role="tab" aria-selected="true" aria-controls="cleanOutputWrap">Clean Text</button>
+            <button id="tabDiff" type="button" class="tab-btn" role="tab" aria-selected="false" aria-controls="diffOutputWrap">Diff View</button>
           </div>
         </div>
         <div id="manualEditNotice" class="manual-notice" hidden>
           <span>Manual edits preserved in Final Output.</span>
           <button id="resetFinalBtn" type="button" class="link-btn">Reset to auto-patched</button>
         </div>
-        <div id="cleanOutputWrap" class="editor-wrap">
+        <div id="cleanOutputWrap" class="editor-wrap" role="tabpanel" aria-labelledby="tabClean">
           <div id="finalBackdrop" class="editor-backdrop" aria-hidden="true"></div>
-          <textarea id="finalOutput" class="final-textarea" placeholder="Your cleaned and defended text will appear here..."></textarea>
+          <textarea id="finalOutput" class="final-textarea" aria-label="Final output ready for Word" placeholder="Your cleaned and defended text will appear here..."></textarea>
         </div>
-        <div id="diffOutputWrap" class="diff-view" hidden></div>
+        <div id="diffOutputWrap" class="diff-view" role="tabpanel" aria-labelledby="tabDiff" hidden></div>
       </div>
 
       <div class="gate-bar">
