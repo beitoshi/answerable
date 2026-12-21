@@ -47,6 +47,8 @@ export interface Claim {
   quickRewrites?: Array<{ label: string; text: string }>;
   line: number;
   diffMismatch?: boolean;
+  groundTruthMismatch?: boolean;
+  missingEntities?: string[];
   cachedResolution?: ClaimResolution;
 }
 
@@ -90,6 +92,8 @@ export interface ShipGateReport {
     detail: string;
   };
   claimStatuses?: Record<string, { valid: boolean; reason?: string }>;
+  unverifiedWaivers?: number;
+  gateStatus?: 'pass_defended' | 'pass_waived' | 'fail';
   receiptHash?: string;
 }
 
@@ -107,4 +111,6 @@ export interface AnalysisResult {
     passed: boolean;
     detail: string;
   };
+  groundTruthUsed?: boolean;
+  llmWarning?: string;
 }

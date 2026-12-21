@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import test from 'node:test';
-import { analyzeDraft, evaluateShipGate } from '../src/engine.ts';
+import { analyzeDraft, evaluateShipGate, formatGateReport } from '../src/engine.ts';
+import { completeJsonDetailed, resolveLlmConfig } from '../src/llm.ts';
 import { applyResolutionsToDraft, applyResolutionsWithMap } from '../src/patcher.ts';
 import { formatPrReceiptFooter, saveReceipt, verifyReceiptForText } from '../src/receipts.ts';
 import { handleUiRequest } from '../src/ui-server.ts';
@@ -388,4 +389,88 @@ test('hard-wrapped Vim security advisory keeps 0 tells/bloat, flags high-stakes 
   }));
   const gate = evaluateShipGate(VIM_BEANCOUNT_ADVISORY, strictAnalysis, resolutions);
   assert.equal(gate.passed, true);
+});
+
+test('3-state accountability gate distinguishes pass_defended, pass_waived, and fail', async () => {
+  const draft = 'GET /api/v2/invoices/1042 returns HTTP 200 with Tenant B data for Tenant A bearer token.';
+  const analysis = await analyzeDraft(draft, { profile: 'finding' });
+  assert.equal(analysis.claims.length, 0);
+
+  // Use a draft that yields a claim so we can exercise all 3 states
+  const claimDraft = 'Unauthenticated attacker can read GET /api/v2/invoices/1042 (HTTP 200) across all customer accounts.';
+  const ca = await analyzeDraft(claimDraft, { profile: 'finding' });
+  assert.ok(ca.claims.length >= 1);
+
+  const failGate = evaluateShipGate(claimDraft, ca, []);
+  assert.equal(failGate.passed, false);
+  assert.equal(failGate.gateStatus, 'fail');
+
+  const waivedRes = ca.claims.map((c) => ({
+    claimId: c.id,
+    claimText: c.text,
+    resolution: 'waived' as const,
+    answer: '',
+    updatedText: '',
+  }));
+  const waivedGate = evaluateShipGate(claimDraft, ca, waivedRes);
+  assert.equal(waivedGate.passed, true);
+  assert.equal(waivedGate.gateStatus, 'pass_waived');
+  assert.equal(waivedGate.unverifiedWaivers, ca.claims.length);
+  assert.ok(formatGateReport(waivedGate).includes('unverified waiver'));
+
+  const defendedRes = ca.claims.map((c) => ({
+    claimId: c.id,
+    claimText: c.text,
+    resolution: 'waived' as const,
+    answer: 'Ran PoC myself',
+    updatedText: '',
+  }));
+  const defendedGate = evaluateShipGate(claimDraft, ca, defendedRes);
+  assert.equal(defendedGate.passed, true);
+  assert.equal(defendedGate.gateStatus, 'pass_defended');
+  assert.equal(defendedGate.unverifiedWaivers, 0);
+  assert.ok(formatGateReport(defendedGate).includes('PASS (Defended)'));
+});
+
+test('ground truth cross-checker flags ungrounded endpoints, HTTP codes, CVEs, and commits', async () => {
+  const matchingDraft = 'Verified /api/v2/invoices/{id} returns HTTP 200 with Tenant B data.';
+  const matchingLog = 'GET /api/v2/invoices/1042 HTTP/1.1\nHTTP/1.1 200 OK\n{"owner":"tenant-b"}';
+  const okAnalysis = await analyzeDraft(matchingDraft, { profile: 'finding', groundTruth: matchingLog });
+  assert.equal(okAnalysis.groundTruthUsed, true);
+  assert.equal(okAnalysis.claims.some((c) => c.groundTruthMismatch), false);
+
+  const badDraft = 'Testing /api/v2/admin/export returned HTTP 200 confirming CVE-2026-9999 fixed in dead1234.';
+  const realLog = 'GET /api/v1/profile HTTP/1.1\nHTTP/1.1 403 Forbidden\n{"error":"denied"}';
+  const badAnalysis = await analyzeDraft(badDraft, { profile: 'finding', groundTruth: realLog });
+  const mismatch = badAnalysis.claims.find((c) => c.groundTruthMismatch);
+  assert.ok(mismatch, 'Expected groundTruthMismatch claim');
+  assert.ok(mismatch.missingEntities?.includes('/api/v2/admin/export'));
+  assert.ok(mismatch.missingEntities?.includes('HTTP 200'));
+  assert.ok(mismatch.missingEntities?.includes('CVE-2026-9999'));
+  assert.ok(mismatch.missingEntities?.includes('dead1234'));
+});
+
+test('LLM config isolates API keys per provider and completeJsonDetailed reports missing keys', async () => {
+  const prevOpenAi = process.env.OPENAI_API_KEY;
+  const prevGemini = process.env.GEMINI_API_KEY;
+  try {
+    process.env.OPENAI_API_KEY = 'sk-openai-only';
+    delete process.env.GEMINI_API_KEY;
+
+    const geminiCfg = resolveLlmConfig({ provider: 'gemini' });
+    assert.equal(geminiCfg.provider, 'gemini');
+    assert.equal(geminiCfg.apiKey, undefined);
+
+    const openAiCfg = resolveLlmConfig({ provider: 'openai' });
+    assert.equal(openAiCfg.apiKey, 'sk-openai-only');
+
+    const callRes = await completeJsonDetailed('sys', 'usr', { provider: 'gemini' });
+    assert.equal(callRes.data, null);
+    assert.ok(callRes.error?.includes('missing API key for gemini'));
+  } finally {
+    if (prevOpenAi === undefined) delete process.env.OPENAI_API_KEY;
+    else process.env.OPENAI_API_KEY = prevOpenAi;
+    if (prevGemini === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = prevGemini;
+  }
 });

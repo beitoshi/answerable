@@ -127,10 +127,14 @@ test('ui-server enforces Host/Origin security checks, serves /web assets with CS
     assert.equal(res.headers['x-content-type-options'], 'nosniff');
     if (asset === '/') {
       assert.ok(res.body.includes('value="advisory"'), 'Expected Security Advisory sample option');
+      assert.ok(res.body.includes('groundTruthInput'), 'Expected Ground Truth drawer input');
+      assert.ok(res.body.includes('warningBanner'), 'Expected LLM warning banner');
     }
     if (asset === '/web/app.js') {
       assert.ok(res.body.includes('answerable-workbench-draft-v1'), 'Expected localStorage draft persistence key');
       assert.ok(res.body.includes('SAMPLE_ADVISORY'), 'Expected synthetic security advisory sample');
+      assert.ok(res.body.includes('Ran PoC myself'), 'Expected 1-click attestation chips');
+      assert.ok(res.body.includes('pass_defended'), 'Expected 3-state gate badge handling');
     }
   }
 
@@ -175,4 +179,20 @@ test('ui-server enforces Host/Origin security checks, serves /web assets with CS
   const gate = JSON.parse(gateRes.body) as { passed: boolean; tellsRemaining: number };
   assert.equal(gate.tellsRemaining, 0);
   assert.equal(gate.passed, true);
+
+  // Ground Truth mismatch via /api/analyze
+  const gtRes = await invoke(
+    'POST',
+    '/api/analyze',
+    {
+      text: 'Verified /api/v2/admin/export returns HTTP 200.',
+      profile: 'finding',
+      groundTruth: 'GET /api/v1/profile HTTP/1.1\nHTTP/1.1 403 Forbidden',
+    },
+    { host: '127.0.0.1:4321' },
+  );
+  assert.equal(gtRes.status, 200);
+  const gtData = JSON.parse(gtRes.body) as { groundTruthUsed: boolean; claims: Array<{ groundTruthMismatch?: boolean }> };
+  assert.equal(gtData.groundTruthUsed, true);
+  assert.equal(gtData.claims[0]?.groundTruthMismatch, true);
 });

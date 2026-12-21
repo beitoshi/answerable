@@ -40,6 +40,7 @@ export function createStaticApi() {
       const analysis = analyzeDraftOffline(payload.text ?? '', bundle, {
         profile: payload.profile ?? 'finding',
         mode: payload.mode ?? 'default',
+        groundTruth: payload.groundTruth,
         dismissedStageA: payload.dismissedStageA ?? [],
       });
       return { ...analysis, engineInfo: STATIC_ENGINE_INFO };

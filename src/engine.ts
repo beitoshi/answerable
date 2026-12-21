@@ -1,5 +1,5 @@
 import { runBloatScan } from './bloat-scanner.ts';
-import { extractAndTriageClaims } from './claims.ts';
+import { extractAndTriageClaimsDetailed } from './claims.ts';
 import { loadConfig, type AnswerableConfig } from './config.ts';
 import { countWords, hashText } from './parser.ts';
 import { computeSuggestionPatch } from './patcher.ts';
@@ -23,6 +23,7 @@ export interface AnalyzeOptions {
   profile?: Profile;
   mode?: Mode;
   diff?: string;
+  groundTruth?: string;
   llmConfig?: LlmConfig;
   existingReceipt?: DefenseReceipt | null;
   config?: AnswerableConfig;
@@ -40,10 +41,11 @@ export async function analyzeDraft(text: string, options: AnalyzeOptions = {}): 
   const bloat = runBloatScan(text).filter(
     (b) => !dismissed.has(stageAKeyForBloat(b)),
   );
-  const rawClaims = await extractAndTriageClaims(text, {
+  const { claims: rawClaims, llmWarning } = await extractAndTriageClaimsDetailed(text, {
     profile,
     mode,
     diff: options.diff,
+    groundTruth: options.groundTruth,
     llmConfig: options.llmConfig,
   });
 
@@ -91,6 +93,8 @@ export async function analyzeDraft(text: string, options: AnalyzeOptions = {}): 
     bloat,
     claims,
     groundedSpecifics,
+    groundTruthUsed: Boolean((options.groundTruth || options.diff || '').trim()),
+    ...(llmWarning ? { llmWarning } : {}),
   };
 }
 
@@ -125,6 +129,7 @@ export function evaluateShipGate(
   }
 
   const claimStatuses: Record<string, { valid: boolean; reason?: string }> = {};
+  let unverifiedWaivers = 0;
 
   for (const claim of analysis.claims) {
     const res = resolutionById.get(claim.id) ?? claim.cachedResolution;
@@ -151,6 +156,9 @@ export function evaluateShipGate(
         claimStatuses[claim.id] = { valid: false, reason: check.reason };
         continue;
       }
+      if (res.resolution === 'waived' && !(res.answer || '').trim()) {
+        unverifiedWaivers += 1;
+      }
     }
     claimStatuses[claim.id] = { valid: true };
     counts[res.resolution] += 1;
@@ -162,6 +170,11 @@ export function evaluateShipGate(
     currentBloat.length === 0 &&
     counts.unsupported === 0 &&
     groundedSpecifics.passed;
+  const gateStatus: ShipGateReport['gateStatus'] = !passed
+    ? 'fail'
+    : unverifiedWaivers > 0
+      ? 'pass_waived'
+      : 'pass_defended';
 
   return {
     passed,
@@ -174,12 +187,21 @@ export function evaluateShipGate(
     counts,
     groundedSpecifics,
     claimStatuses,
+    unverifiedWaivers,
+    gateStatus,
     receiptHash: passed ? hashText(text) : undefined,
   };
 }
 
 export function formatGateReport(report: ShipGateReport): string {
-  const verdict = report.passed ? 'PASS' : 'FAIL';
+  const verdict =
+    report.gateStatus === 'pass_defended'
+      ? 'PASS (Defended)'
+      : report.gateStatus === 'pass_waived'
+        ? `PASS (${report.unverifiedWaivers} unverified waiver${report.unverifiedWaivers === 1 ? '' : 's'})`
+        : report.passed
+          ? 'PASS'
+          : 'FAIL';
   const lines = [
     `Answerable Ship Gate: ${verdict} (profile: ${report.profile})`,
     `- Tells remaining: ${report.tellsRemaining} (${report.tellsFixed} fixed)`,

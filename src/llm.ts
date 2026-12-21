@@ -1,6 +1,18 @@
 import type { LlmConfig, LlmProvider } from './types.ts';
 import { loadUserSettings } from './user-settings.ts';
 
+export interface LlmCallResult<T> {
+  data: T | null;
+  error?: string;
+}
+
+function envApiKeyForProvider(provider: LlmProvider): string | undefined {
+  if (provider === 'openai') return process.env.OPENAI_API_KEY;
+  if (provider === 'anthropic') return process.env.ANTHROPIC_API_KEY;
+  if (provider === 'gemini') return process.env.GEMINI_API_KEY;
+  return undefined;
+}
+
 export function resolveLlmConfig(override?: Partial<LlmConfig>): LlmConfig {
   const saved = loadUserSettings();
   const envProvider = (process.env.ANSWERABLE_LLM || '').toLowerCase() as LlmProvider | '';
@@ -12,15 +24,14 @@ export function resolveLlmConfig(override?: Partial<LlmConfig>): LlmConfig {
     else if (process.env.GEMINI_API_KEY) provider = 'gemini';
   }
 
-  const envKey =
-    process.env.OPENAI_API_KEY ??
-    process.env.ANTHROPIC_API_KEY ??
-    process.env.GEMINI_API_KEY;
+  // Strictly bind API key to the selected provider so unrelated env keys are never leaked.
+  const envKey = envApiKeyForProvider(provider);
+  const savedKey = saved.provider === provider ? saved.apiKey : undefined;
 
   return {
     provider,
     model: override?.model ?? (process.env.ANSWERABLE_MODEL || saved.model || undefined),
-    apiKey: override?.apiKey ?? (envKey || saved.apiKey || undefined),
+    apiKey: override?.apiKey ?? (envKey || savedKey || undefined),
     baseUrl:
       override?.baseUrl ??
       (process.env.OLLAMA_HOST || saved.baseUrl || 'http://127.0.0.1:11434'),
@@ -37,15 +48,25 @@ function parseJsonFromText<T>(raw: string): T | null {
   }
 }
 
-export async function completeJson<T>(
+export async function completeJsonDetailed<T>(
   systemPrompt: string,
   userPrompt: string,
   config: LlmConfig = resolveLlmConfig(),
-): Promise<T | null> {
-  if (config.provider === 'none') return null;
+): Promise<LlmCallResult<T>> {
+  if (config.provider === 'none') {
+    return { data: null };
+  }
+
+  if (config.provider !== 'ollama' && !config.apiKey) {
+    return {
+      data: null,
+      error: `missing API key for ${config.provider}`,
+    };
+  }
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), config.timeoutMs ?? 10_000);
+  const timeoutMs = config.timeoutMs ?? 10_000;
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
     if (config.provider === 'ollama') {
@@ -63,12 +84,13 @@ export async function completeJson<T>(
           ],
         }),
       });
-      if (!res.ok) return null;
+      if (!res.ok) return { data: null, error: `HTTP ${res.status} from Ollama` };
       const data = (await res.json()) as { message?: { content?: string } };
-      return data.message?.content ? parseJsonFromText<T>(data.message.content) : null;
+      const parsed = data.message?.content ? parseJsonFromText<T>(data.message.content) : null;
+      return parsed ? { data: parsed } : { data: null, error: 'invalid JSON from Ollama' };
     }
 
-    if (config.provider === 'openai' && config.apiKey) {
+    if (config.provider === 'openai') {
       const res = await fetch('https://api.openai.com/v1/chat/completions', {
         method: 'POST',
         headers: {
@@ -85,18 +107,19 @@ export async function completeJson<T>(
           ],
         }),
       });
-      if (!res.ok) return null;
+      if (!res.ok) return { data: null, error: `HTTP ${res.status} from OpenAI` };
       const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
       const content = data.choices?.[0]?.message?.content;
-      return content ? parseJsonFromText<T>(content) : null;
+      const parsed = content ? parseJsonFromText<T>(content) : null;
+      return parsed ? { data: parsed } : { data: null, error: 'invalid JSON from OpenAI' };
     }
 
-    if (config.provider === 'anthropic' && config.apiKey) {
+    if (config.provider === 'anthropic') {
       const res = await fetch('https://api.anthropic.com/v1/messages', {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
-          'x-api-key': config.apiKey,
+          'x-api-key': config.apiKey!,
           'anthropic-version': '2023-06-01',
         },
         signal: controller.signal,
@@ -107,15 +130,16 @@ export async function completeJson<T>(
           messages: [{ role: 'user', content: userPrompt }],
         }),
       });
-      if (!res.ok) return null;
+      if (!res.ok) return { data: null, error: `HTTP ${res.status} from Anthropic` };
       const data = (await res.json()) as { content?: Array<{ text?: string }> };
       const content = data.content?.[0]?.text;
-      return content ? parseJsonFromText<T>(content) : null;
+      const parsed = content ? parseJsonFromText<T>(content) : null;
+      return parsed ? { data: parsed } : { data: null, error: 'invalid JSON from Anthropic' };
     }
 
-    if (config.provider === 'gemini' && config.apiKey) {
+    if (config.provider === 'gemini') {
       const model = config.model ?? 'gemini-2.5-flash';
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(config.apiKey)}`;
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(config.apiKey!)}`;
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -125,18 +149,34 @@ export async function completeJson<T>(
           contents: [{ role: 'user', parts: [{ text: `${systemPrompt}\n\n${userPrompt}` }] }],
         }),
       });
-      if (!res.ok) return null;
+      if (!res.ok) return { data: null, error: `HTTP ${res.status} from Gemini` };
       const data = (await res.json()) as {
         candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
       };
       const content = data.candidates?.[0]?.content?.parts?.[0]?.text;
-      return content ? parseJsonFromText<T>(content) : null;
+      const parsed = content ? parseJsonFromText<T>(content) : null;
+      return parsed ? { data: parsed } : { data: null, error: 'invalid JSON from Gemini' };
     }
 
-    return null;
-  } catch {
-    return null;
+    return { data: null, error: `unsupported provider: ${config.provider}` };
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      return { data: null, error: `request timed out after ${timeoutMs}ms` };
+    }
+    return {
+      data: null,
+      error: err instanceof Error ? err.message : 'network error',
+    };
   } finally {
     clearTimeout(timer);
   }
+}
+
+export async function completeJson<T>(
+  systemPrompt: string,
+  userPrompt: string,
+  config: LlmConfig = resolveLlmConfig(),
+): Promise<T | null> {
+  const result = await completeJsonDetailed<T>(systemPrompt, userPrompt, config);
+  return result.data;
 }

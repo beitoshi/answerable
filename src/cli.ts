@@ -3,16 +3,17 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { stdin as input, stdout as output } from 'node:process';
 import { createInterface } from 'node:readline/promises';
 import { analyzeDraft, evaluateShipGate, formatGateReport } from './engine.ts';
+import { applyResolutionsToDraft } from './patcher.ts';
 import { loadReceipt, saveReceipt, verifyReceiptForText } from './receipts.ts';
 import type { ClaimResolution, Mode, Profile, ResolutionType } from './types.ts';
 import { startUiServer } from './ui-server.ts';
 import { validateAnswer } from './validator.ts';
 import { applyQuickToneFixes } from './vale-runner.ts';
 
-const HELP_TEXT = `Answerable — Writing coach that won't let you ship text you can't defend.
+const HELP_TEXT = `Answerable | Writing coach that won't let you ship text you can't defend.
 
 Usage:
-  answerable check <file> [--profile pr|adr|doc|finding|memo|email] [--diff <ref>] [--quick|--strict] [--ci] [--json]
+  answerable check <file> [--profile pr|adr|doc|finding|memo|email] [--diff <ref>] [--ground-truth <file>] [--quick|--strict] [--ci] [--json]
   answerable paste [--profile finding] [--quick|--strict]
   answerable ui [--port 4321]
   answerable --help | --version
@@ -24,6 +25,7 @@ function parseArgs(argv: string[]): {
   profile: Profile;
   mode: Mode;
   diffRef?: string;
+  groundTruthPath?: string;
   ci: boolean;
   json: boolean;
   port: number;
@@ -33,6 +35,7 @@ function parseArgs(argv: string[]): {
   let profile: Profile = command === 'paste' ? 'finding' : 'doc';
   let mode: Mode = 'default';
   let diffRef: string | undefined;
+  let groundTruthPath: string | undefined;
   let ci = false;
   let json = false;
   let port = 4321;
@@ -43,6 +46,8 @@ function parseArgs(argv: string[]): {
       profile = argv[++i] as Profile;
     } else if (arg === '--diff' && argv[i + 1]) {
       diffRef = argv[++i];
+    } else if (arg === '--ground-truth' && argv[i + 1]) {
+      groundTruthPath = argv[++i];
     } else if (arg === '--port' && argv[i + 1]) {
       port = Number(argv[++i]) || 4321;
     } else if (arg === '--quick') {
@@ -58,7 +63,7 @@ function parseArgs(argv: string[]): {
     }
   }
 
-  return { command, target, profile, mode, diffRef, ci, json, port };
+  return { command, target, profile, mode, diffRef, groundTruthPath, ci, json, port };
 }
 
 function loadGitDiff(diffRef?: string): string | undefined {
@@ -70,18 +75,76 @@ function loadGitDiff(diffRef?: string): string | undefined {
   }
 }
 
+function loadGroundTruthFile(filePath?: string): string | undefined {
+  if (!filePath) return undefined;
+  return readFileSync(filePath, 'utf8');
+}
+
+function readClipboard(): string {
+  if (process.platform === 'darwin') {
+    return execFileSync('pbpaste', { encoding: 'utf8' });
+  }
+  if (process.platform === 'win32') {
+    return execFileSync('powershell', ['-NoProfile', '-Command', 'Get-Clipboard -Raw'], {
+      encoding: 'utf8',
+    });
+  }
+  const attempts: Array<[string, string[]]> = [
+    ['wl-paste', ['-n']],
+    ['xclip', ['-selection', 'clipboard', '-o']],
+    ['xsel', ['--clipboard', '--output']],
+  ];
+  for (const [cmd, args] of attempts) {
+    try {
+      return execFileSync(cmd, args, { encoding: 'utf8' });
+    } catch {
+      // Try next clipboard utility
+    }
+  }
+  throw new Error('No clipboard utility found (tried wl-paste, xclip, xsel).');
+}
+
+function writeClipboard(text: string): void {
+  if (process.platform === 'darwin') {
+    execFileSync('pbcopy', { input: text });
+    return;
+  }
+  if (process.platform === 'win32') {
+    execFileSync('clip', [], { input: text });
+    return;
+  }
+  const attempts: Array<[string, string[]]> = [
+    ['wl-copy', []],
+    ['xclip', ['-selection', 'clipboard']],
+    ['xsel', ['--clipboard', '--input']],
+  ];
+  for (const [cmd, args] of attempts) {
+    try {
+      execFileSync(cmd, args, { input: text });
+      return;
+    } catch {
+      // Try next clipboard utility
+    }
+  }
+  throw new Error('No clipboard utility found (tried wl-copy, xclip, xsel).');
+}
+
 async function runInteractiveSession(
   initialText: string,
   profile: Profile,
   mode: Mode,
   fileKey: string,
   diff?: string,
+  groundTruth?: string,
 ): Promise<{ text: string; passed: boolean; resolutions: ClaimResolution[] }> {
   const rl = createInterface({ input, output });
   try {
     let text = initialText;
     const existingReceipt = loadReceipt(fileKey);
-    let analysis = await analyzeDraft(text, { profile, mode, diff, existingReceipt });
+    let analysis = await analyzeDraft(text, { profile, mode, diff, groundTruth, existingReceipt });
+    if (analysis.llmWarning) {
+      console.warn(`\nNote: ${analysis.llmWarning}`);
+    }
     const initialTells = analysis.tells.length;
     const initialBloat = analysis.bloat.length;
 
@@ -97,7 +160,7 @@ async function runInteractiveSession(
       if (fixReply !== 'n' && fixReply !== 'no') {
         const fixed = applyQuickToneFixes(text, analysis.tells, analysis.bloat);
         text = fixed.text;
-        analysis = await analyzeDraft(text, { profile, mode, diff, existingReceipt });
+        analysis = await analyzeDraft(text, { profile, mode, diff, groundTruth, existingReceipt });
         console.log(`Applied ${fixed.removedCount} cleanup fixes.`);
       }
     }
@@ -114,12 +177,15 @@ async function runInteractiveSession(
         console.log(`\n> ${claim.question}`);
         const answer = (await rl.question('  Answer: ')).trim();
         let resolution: ResolutionType = 'woven';
+        let normalizedAnswer = answer;
         if (answer.toLowerCase() === 'c' || answer.toLowerCase().startsWith('cut')) {
           resolution = 'softened';
+          normalizedAnswer = '';
         } else if (answer.toLowerCase() === 'k' || answer.toLowerCase().startsWith('keep')) {
           resolution = 'waived';
+          normalizedAnswer = answer.toLowerCase() === 'k' ? '' : answer.replace(/^keep\s*:?\s*/i, '').trim();
         }
-        const check = validateAnswer(answer === 'c' ? '' : answer, resolution);
+        const check = validateAnswer(normalizedAnswer, resolution);
         if (!check.valid) {
           console.log(`  Note: ${check.reason}`);
         }
@@ -127,17 +193,18 @@ async function runInteractiveSession(
           claimId: claim.id,
           claimText: claim.text,
           resolution,
-          answer,
+          answer: normalizedAnswer,
         });
       }
     }
 
-    const report = evaluateShipGate(text, analysis, resolutions, initialTells, initialBloat);
+    const patchedText = applyResolutionsToDraft(text, analysis.claims, resolutions);
+    const report = evaluateShipGate(patchedText, analysis, resolutions, initialTells, initialBloat);
     console.log('\n' + formatGateReport(report));
     if (report.passed) {
-      saveReceipt(fileKey, text, profile, resolutions);
+      saveReceipt(fileKey, patchedText, profile, resolutions);
     }
-    return { text, passed: report.passed, resolutions };
+    return { text: patchedText, passed: report.passed, resolutions };
   } finally {
     rl.close();
   }
@@ -164,12 +231,13 @@ export async function main(argv: string[]): Promise<void> {
   }
 
   if (opts.command === 'paste') {
-    const raw = execFileSync('pbpaste', { encoding: 'utf8' });
+    const raw = readClipboard();
     if (!raw.trim()) {
       throw new Error('Clipboard is empty. Copy AI-generated text first.');
     }
-    const result = await runInteractiveSession(raw, opts.profile, opts.mode, 'clipboard');
-    execFileSync('pbcopy', { input: result.text });
+    const groundTruth = loadGroundTruthFile(opts.groundTruthPath);
+    const result = await runInteractiveSession(raw, opts.profile, opts.mode, 'clipboard', undefined, groundTruth);
+    writeClipboard(result.text);
     console.log('\nUpdated text copied to clipboard (ready to paste into Word).');
     if (!result.passed) process.exitCode = 1;
     return;
@@ -181,11 +249,13 @@ export async function main(argv: string[]): Promise<void> {
     }
     const text = readFileSync(opts.target, 'utf8');
     const diff = loadGitDiff(opts.diffRef);
+    const groundTruth = loadGroundTruthFile(opts.groundTruthPath);
     const existingReceipt = loadReceipt(opts.target);
     const analysis = await analyzeDraft(text, {
       profile: opts.profile,
       mode: opts.mode,
       diff,
+      groundTruth,
       existingReceipt,
     });
 
@@ -204,7 +274,7 @@ export async function main(argv: string[]): Promise<void> {
       return;
     }
 
-    const result = await runInteractiveSession(text, opts.profile, opts.mode, opts.target, diff);
+    const result = await runInteractiveSession(text, opts.profile, opts.mode, opts.target, diff, groundTruth);
     if (result.text !== text) {
       writeFileSync(opts.target, result.text, 'utf8');
     }
