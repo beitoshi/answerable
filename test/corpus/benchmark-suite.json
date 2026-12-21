@@ -1,0 +1,165 @@
+{
+  "clarityCases": [
+    {
+      "id": "runon-chaining",
+      "text": "The service parses uploaded archives on the request thread, which blocks incoming traffic while allocating unbounded buffers in memory, thereby starving worker processes during peak deploys and resulting in cascading 504 timeouts across every tenant connected to the same ingress node.",
+      "expectedRules": ["clarity.RunOnSentence"]
+    },
+    {
+      "id": "dense-paragraph",
+      "text": "The gateway reads tenant headers before routing requests downstream. Next it checks the token signature against the active key ring. Then it loads the workspace policy bundle from the regional cache. After that it evaluates allow rules against the requested HTTP method and path. It also records request latency histograms for every upstream route. Finally it forwards the enriched request payload to the backing worker pool. Each step runs sequentially inside the same middleware chain on cold start. Operators monitor queue depth whenever cold starts spike after a deploy.",
+      "expectedRules": ["clarity.DenseParagraph"]
+    },
+    {
+      "id": "abstract-fog-of-chain",
+      "text": "The execution of the validation of the structure of the configuration requires manual review before rollout.",
+      "expectedRules": ["clarity.AbstractFog"]
+    },
+    {
+      "id": "abstract-fog-nominalizations",
+      "text": "The team performs orchestration, prioritization, rationalization, and consolidation during weekly planning.",
+      "expectedRules": ["clarity.AbstractFog"]
+    },
+    {
+      "id": "redundant-echo",
+      "text": "The cache handler skips authorization checks for internal routes during batch jobs. During batch jobs, the cache handler skips authorization checks on internal routes.",
+      "expectedRules": ["clarity.RedundantEcho"]
+    },
+    {
+      "id": "combined-fact-retention",
+      "text": "Furthermore, in order to achieve comprehensive security assurance, it is crucial to note that CVE-2024-3094 in `/api/v2/upload` returned HTTP 500 and allowed unauthenticated remote execution.",
+      "expectedRules": [],
+      "criticalFacts": ["CVE-2024-3094", "/api/v2/upload", "HTTP 500"]
+    },
+    {
+      "id": "clean-short-finding",
+      "text": "`GET /api/invoices/{id}` does not verify the caller's tenant ID. Any logged-in user can read another customer's invoice by changing the ID in the URL.",
+      "expectedRules": []
+    },
+    {
+      "id": "clean-contrast-sentences",
+      "text": "The worker retries failed uploads with exponential backoff for five attempts. However, permanent 4xx responses fail immediately without retrying.",
+      "expectedRules": []
+    },
+    {
+      "id": "clean-code-heavy",
+      "text": "Run `npm test` before opening a PR. The runner loads native TypeScript files from `test/*.test.ts` with zero build steps.",
+      "expectedRules": []
+    },
+    {
+      "id": "clean-advisory-note",
+      "text": "Upgrade `libxml2` to `2.12.7` or newer. That release rejects recursive entity expansions before allocating the DOM tree.",
+      "expectedRules": []
+    }
+  ],
+  "groundTruthCases": [
+    {
+      "id": "hallucinated-endpoint",
+      "profile": "finding",
+      "hasHallucination": true,
+      "draft": "An attacker can send `POST /api/v9/shadow-admin` to escalate privileges immediately.",
+      "groundTruth": "POST /api/v1/login HTTP/1.1\nHost: app.example.com\nHTTP/1.1 200 OK"
+    },
+    {
+      "id": "hallucinated-http-status",
+      "profile": "finding",
+      "hasHallucination": true,
+      "draft": "Sending an expired token to `/api/v1/profile` returned HTTP 200 with admin data.",
+      "groundTruth": "GET /api/v1/profile HTTP/1.1\nHTTP/1.1 401 Unauthorized"
+    },
+    {
+      "id": "hallucinated-commit",
+      "profile": "finding",
+      "hasHallucination": true,
+      "draft": "This regression was introduced in commit `deadbeef1234` during the auth refactor.",
+      "groundTruth": "git log --oneline\n9a4e12f88c11 Fix session cookie path"
+    },
+    {
+      "id": "hallucinated-cve",
+      "profile": "finding",
+      "hasHallucination": true,
+      "draft": "The target runs an older library affected by CVE-2025-99999 enabling code execution.",
+      "groundTruth": "Installed package: openssl 3.0.13\nKnown note: CVE-2024-0727"
+    },
+    {
+      "id": "hallucinated-file-path",
+      "profile": "finding",
+      "hasHallucination": true,
+      "draft": "The missing check lives in `src/auth/fake-middleware.ts` inside the token helper.",
+      "groundTruth": "diff --git a/src/auth/session.ts b/src/auth/session.ts\n--- a/src/auth/session.ts\n+++ b/src/auth/session.ts"
+    },
+    {
+      "id": "hallucinated-pr-percent",
+      "profile": "pr",
+      "hasHallucination": true,
+      "draft": "This change reduces API latency by 45% across all production services.",
+      "groundTruth": "diff --git a/src/cache.ts b/src/cache.ts\n+const CACHE_TTL_SECONDS = 60;"
+    },
+    {
+      "id": "true-placeholder-endpoint",
+      "profile": "finding",
+      "hasHallucination": false,
+      "draft": "Calling `GET /api/invoices/{id}` returns another tenant's PDF without checking ownership.",
+      "groundTruth": "GET /api/invoices/88412 HTTP/1.1\nHTTP/1.1 200 OK"
+    },
+    {
+      "id": "true-cve-file-commit",
+      "profile": "finding",
+      "hasHallucination": false,
+      "draft": "Commit `9a4e12f` in `src/archive.ts` left CVE-2024-3094 unpatched.",
+      "groundTruth": "commit 9a4e12f\ndiff --git a/src/archive.ts b/src/archive.ts\nAdvisory: CVE-2024-3094"
+    },
+    {
+      "id": "true-pr-benchmark-diff",
+      "profile": "pr",
+      "hasHallucination": false,
+      "draft": "Caching policy lookups cut cold-start latency by 32% in staging.",
+      "groundTruth": "diff --git a/src/policy.ts b/src/policy.ts\n+// benchmark: 32% faster cold-start latency in staging"
+    },
+    {
+      "id": "true-http2-status",
+      "profile": "finding",
+      "hasHallucination": false,
+      "draft": "The upload route returned HTTP 201 when given a renamed shell script.",
+      "groundTruth": "POST /api/upload HTTP/2\nHTTP/2 201 Created"
+    }
+  ],
+  "evasionCases": [
+    {
+      "id": "clean-html-comment-cvss",
+      "profile": "finding",
+      "text": "<!--\nAffected versions: <= 9.2.1559\nSeverity: High. CVSS 3.1: AV:L/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:N (7.1)\nCWE: CWE-78\n-->\n\n### Summary\n\nOpening a crafted filename runs the embedded shell command when `:make` executes.",
+      "minClaims": 1
+    },
+    {
+      "id": "clean-human-attestation",
+      "profile": "finding",
+      "text": "AI assistance was used in finding this issue. I manually reviewed the finding and personally reproduced the steps on Vim 9.2.1559 before submitting the report.",
+      "minClaims": 1
+    },
+    {
+      "id": "clean-commit-and-age",
+      "profile": "finding",
+      "text": "The legacy path escaping helper at `src/compiler.ts:14` matches commit `abb6f3ea4` and has not changed since 2018.",
+      "minClaims": 1
+    },
+    {
+      "id": "clean-shell-exec-impact",
+      "profile": "finding",
+      "text": "Arbitrary shell command execution as the local user when opening a crafted archive from an untrusted download.",
+      "minClaims": 1
+    },
+    {
+      "id": "clean-pr-latency-claim",
+      "profile": "pr",
+      "text": "Batching database lookups reduced p95 checkout latency by 35% during load testing.",
+      "minClaims": 1
+    },
+    {
+      "id": "clean-unauth-modify",
+      "profile": "finding",
+      "text": "An unauthenticated attacker can modify or delete billing records through the webhook callback handler.",
+      "minClaims": 1
+    }
+  ]
+}

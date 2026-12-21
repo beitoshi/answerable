@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { runBenchmarkSuite } from '../scripts/benchmark.ts';
 import { runBloatScan } from '../src/bloat-scanner.ts';
 import { runClarityScan } from '../src/clarity-core.ts';
 import { applyQuickToneFixes, runTellScan } from '../src/vale-runner.ts';
@@ -13,7 +14,7 @@ const SLOP_DIR = join(THIS_DIR, 'corpus', 'ai-slop');
 
 test('benchmark: 0% false positives across human hard-negative corpus (<200ms)', () => {
   const files = readdirSync(HUMAN_DIR).filter((f) => f.endsWith('.md'));
-  assert.ok(files.length >= 6);
+  assert.ok(files.length >= 12);
 
   const t0 = performance.now();
   let falsePositives = 0;
@@ -36,7 +37,7 @@ test('benchmark: 0% false positives across human hard-negative corpus (<200ms)',
 
 test('benchmark: 100% recall across AI-slop corpus', () => {
   const files = readdirSync(SLOP_DIR).filter((f) => f.endsWith('.md'));
-  assert.ok(files.length >= 4);
+  assert.ok(files.length >= 8);
 
   for (const file of files) {
     const content = readFileSync(join(SLOP_DIR, file), 'utf8');
@@ -96,4 +97,23 @@ test('substitution, occurrence, repetition, and commit-fluff rules work natively
 
   const fixed = applyQuickToneFixes('We utilize this robust helper.', runTellScan('We utilize this robust helper.'), []);
   assert.equal(fixed.text, 'We use this reliable helper.');
+});
+
+test('benchmark suite meets 5-pillar SLAs', () => {
+  const card = runBenchmarkSuite();
+
+  assert.equal(card.pillar1TellBloat.falsePositiveRate, 0, `P1 FP files: ${card.pillar1TellBloat.fpFiles.join(', ')}`);
+  assert.ok(card.pillar1TellBloat.recall >= 0.9, `P1 recall: ${card.pillar1TellBloat.recall}`);
+
+  assert.ok(card.pillar2ClarityAndFacts.f1 >= 0.85, `P2 F1: ${card.pillar2ClarityAndFacts.f1}`);
+  assert.equal(card.pillar2ClarityAndFacts.factRetentionRate, 1, 'P2 fact retention must be 100%');
+
+  assert.ok(card.pillar3GroundTruth.hallucinationCatchRate >= 0.9, `P3 catch: ${card.pillar3GroundTruth.hallucinationCatchRate}`);
+  assert.ok(card.pillar3GroundTruth.falseAlarmRate <= 0.05, `P3 FA: ${card.pillar3GroundTruth.falseAlarmRate}`);
+
+  assert.ok(card.pillar4AdversarialEvasion.evasionClaimCatchRate >= 0.85, `P4 catch: ${card.pillar4AdversarialEvasion.evasionClaimCatchRate}`);
+  assert.equal(card.pillar4AdversarialEvasion.cleanProseFalseTellRate, 0, `P4 false tells: ${card.pillar4AdversarialEvasion.falseTellIds.join(', ')}`);
+
+  assert.ok(card.pillar5Latency.scale['2000w'].p95Ms < 150, `2000w p95: ${card.pillar5Latency.scale['2000w'].p95Ms}ms`);
+  assert.ok(card.pillar5Latency.scale['10000w'].p95Ms < 500, `10000w p95: ${card.pillar5Latency.scale['10000w'].p95Ms}ms`);
 });
