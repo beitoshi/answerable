@@ -24,7 +24,7 @@ Answerable sits between an AI-assisted draft and the moment you paste, publish, 
   <img alt="Answerable Paste-to-Report Workbench scanning an AI-drafted pentest finding" src="assets/workbench-light.png" width="100%">
 </picture>
 
-The Paste-to-Report Workbench highlights flagged claims in your raw AI draft alongside Stage A tone/bloat cleanup (with `Fix All`, per-item `Use` / `Cut`, and `Dismiss`) and Stage B 3-mode claim cards (`Edit sentence`, `Keep as-is`, or `Cut sentence`). Changes appear live in the final output and stay blocked from **Copy for Word** until the ship gate passes.
+The Paste-to-Report Workbench highlights flagged claims in your raw AI draft alongside Stage A tone/bloat cleanup (with `Fix All`, per-item `Use` / `Cut`, and `Dismiss`), an optional **Ground Truth** drawer (`git diff`, Burp/curl logs, PoC output), and Stage B 3-mode claim cards (`Edit sentence`, `Keep as-is` with 1-click attestation chips, or `Cut sentence`). Changes appear live in the final output and stay blocked from **Copy for Word** until the ship gate passes.
 
 <details>
   <summary><strong>See Diff View and Ship Gate PASS (174 to 52 words, 70% shorter)</strong></summary>
@@ -46,10 +46,10 @@ Every draft moves through a two-stage **Flag, Defend, Ship** loop so mechanical 
 
 | Stage | What it checks | Output / Human action |
 | --- | --- | --- |
-| 1. Parse & Scope | Masks fenced code blocks, inline code, URLs, frontmatter, and blockquotes; reads non-Answerable advisory HTML comments in `finding` mode | Clean prose map with exact character offsets for highlighting and patching |
+| 1. Parse & Scope | Masks fenced code blocks, inline code, URLs, HTML tags, frontmatter, and blockquotes; reads non-Answerable advisory HTML comments in `finding` mode | Clean prose map with exact character offsets for highlighting and patching |
 | 2. Stage A: Tells & Bloat | Runs Vale-style YAML rules (`ai-tells`, `ai-tells-commits`) and textbook padding rules (`bloat`) | Fix all, apply per-item swaps/cuts, or dismiss false positives with undo |
-| 3. Stage B: Flag & Defend | Extracts unattributed metrics, CVEs, severity/CVSS scores, shell/RCE impact claims, human attestations, commit hashes, line numbers, and `--diff` mismatches | Answer each card via `Edit sentence`, `Keep as-is` (optional note), or `Cut sentence` |
-| 4. Ship Gate | Re-scans patched output for remaining tells, bloat, unresolved claims, and profile-specific grounded details | Unlocks `Copy for Word` / `Copy Markdown` or emits a `sha256` defense receipt |
+| 3. Stage B: Flag & Defend | Extracts unattributed metrics, CVEs, severity/CVSS scores, shell/RCE impact claims, human attestations, commit hashes, line numbers, and entities missing from pasted Ground Truth (`git diff`, Burp/curl logs, PoC output) | Answer each card via `Edit sentence`, `Keep as-is` (with 1-click attestation chips or optional note), or `Cut sentence` |
+| 4. Ship Gate | Re-scans patched output for remaining tells, bloat, unresolved claims, and profile-specific grounded details | 3-state verdict (`PASS (Defended)`, `PASS (N unverified waivers)`, or `FAIL`); unlocks `Copy for Word` / `Copy Markdown` or emits a `sha256` receipt |
 
 **Example:** An AI-drafted PR claims *"reduces p95 latency by 40%"* with no benchmark in the diff. Answerable flags it, asks for the source, and updates the draft with your real number (*"p95 dropped from 420ms to 310ms in a 500 rps staging run"*). See the [PR diff walkthrough](examples/pr-walkthrough.md) and the [pentest finding walkthrough](examples/finding-walkthrough.md).
 
@@ -103,11 +103,12 @@ Open `http://127.0.0.1:4321` for the local workbench with optional Ollama or BYO
 ### CLI & CI Commands
 
 ```bash
-# macOS clipboard workflow: read clipboard -> Stage A/B -> write clean text back
+# Cross-platform clipboard workflow (macOS, Linux, Windows): read -> Stage A/B -> write clean text back
 node bin/answerable.js paste --profile finding
 
-# Check a Markdown file locally (optionally compare against a git diff)
+# Check a Markdown file locally (cross-check against a git diff or raw PoC log)
 node bin/answerable.js check draft.md --profile pr --diff origin/main..HEAD
+node bin/answerable.js check finding.md --profile finding --ground-truth poc.log
 
 # Non-interactive CI gate or JSON output for editor/agent integrations
 node bin/answerable.js check draft.md --ci
@@ -120,9 +121,9 @@ npm run build:pages
 
 **LLM modes:** Deterministic offline rules run by default. For LLM-assisted claim extraction locally, configure local Ollama or a BYO key (OpenAI, Anthropic, Gemini) in the workbench Settings drawer or via `ANSWERABLE_LLM=ollama` / `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `GEMINI_API_KEY`.
 
-### Phase 1 Agent Skill
+### Agent Skill (Coding Agents)
 
-Copy or symlink `skills/answerable` into `~/.gemini/antigravity/skills/answerable` (or invoke [skills/answerable/SKILL.md](skills/answerable/SKILL.md) directly from this repo) to run the two-stage defend loop inside a coding agent with zero CLI setup.
+Copy or symlink `skills/answerable` into `~/.gemini/antigravity/skills/answerable` (or invoke [skills/answerable/SKILL.md](skills/answerable/SKILL.md) directly from this repo) to run the two-stage defend loop inside a coding agent standalone or paired with the CLI.
 
 ---
 
@@ -141,8 +142,8 @@ Copy or symlink `skills/answerable` into `~/.gemini/antigravity/skills/answerabl
 
 | Phase | Status & Focus |
 | --- | --- |
-| 1. Skill-only validation | Shipped: [skills/answerable/SKILL.md](skills/answerable/SKILL.md) two-stage defend loop for coding agents |
-| 2. Core engine, CLI & web workbench | Shipped: native YAML rules, `check` / `paste` CLI, `--diff` grounding, receipts, `localhost` UI, and 100% client-side GitHub Pages app |
+| 1. Agent Skill | Shipped: [skills/answerable/SKILL.md](skills/answerable/SKILL.md) two-stage defend loop for coding agents |
+| 2. Core engine, CLI & web workbench | Shipped: native YAML rules, cross-platform `check` / `paste` CLI, Ground Truth cross-checking (`--diff` / `--ground-truth`), 3-state Ship Gate, receipts, `localhost` UI, and 100% client-side GitHub Pages app |
 | 3. VS Code extension | Planned: inline LSP diagnostics and defend side panel over CLI JSON output |
 | 4. v2 expansion | Planned: browser extension and Google Docs/Notion support |
 
