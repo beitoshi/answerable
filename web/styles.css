@@ -237,6 +237,39 @@ main {
   font-size: 12px;
 }
 
+.clarity-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+.clarity-bar[hidden] { display: none; }
+.clarity-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.clarity-chip.warn {
+  background: var(--amber-bg);
+  border-color: var(--amber);
+  color: var(--amber-text);
+}
+.clarity-chip.good {
+  background: var(--emerald-bg);
+  border-color: var(--emerald);
+  color: var(--emerald-text);
+}
+button.clarity-chip { cursor: pointer; }
+button.clarity-chip:hover { border-color: var(--cobalt); }
+
 textarea {
   width: 100%;
   min-height: 360px;

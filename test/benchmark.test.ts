@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { runBloatScan } from '../src/bloat-scanner.ts';
+import { runClarityScan } from '../src/clarity-core.ts';
 import { applyQuickToneFixes, runTellScan } from '../src/vale-runner.ts';
 
 const THIS_DIR = dirname(fileURLToPath(import.meta.url));
@@ -21,9 +22,10 @@ test('benchmark: 0% false positives across human hard-negative corpus (<200ms)',
     const content = readFileSync(join(HUMAN_DIR, file), 'utf8');
     const tells = runTellScan(content);
     const bloat = runBloatScan(content);
-    if (tells.length > 0 || bloat.length > 0) {
+    const clarity = runClarityScan(content);
+    if (tells.length > 0 || bloat.length > 0 || clarity.issues.length > 0) {
       falsePositives += 1;
-      console.error(`False positive in ${file}:`, { tells, bloat });
+      console.error(`False positive in ${file}:`, { tells, bloat, clarity: clarity.issues });
     }
   }
 

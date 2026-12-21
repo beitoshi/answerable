@@ -1,0 +1,18 @@
+extends: substitution
+message: "Use '%s' instead of wordy phrase '%s'."
+ignorecase: true
+level: warning
+swap:
+  due to the fact that: because
+  in the event that: if
+  for the purpose of: to
+  prior to: before
+  subsequent to: after
+  has the ability to: can
+  is able to: can
+  conduct an investigation: investigate
+  perform an analysis: analyze
+  make a decision: decide
+  provide an explanation: explain
+  a large number of: many
+  at this point in time: now

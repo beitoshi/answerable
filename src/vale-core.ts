@@ -173,7 +173,12 @@ function compileTokenRegex(token: string, rule: ValeRule, rawMode = false): RegE
 function categoryForRule(ruleName: string): TellMatch['category'] {
   const lower = ruleName.toLowerCase();
   if (lower.includes('contrast') || lower.includes('formula')) return 'formula';
-  if (lower.includes('filler') || lower.includes('transition') || lower.includes('sycophancy')) {
+  if (
+    lower.includes('filler') ||
+    lower.includes('transition') ||
+    lower.includes('sycophancy') ||
+    lower.includes('hedging')
+  ) {
     return 'filler';
   }
   if (
@@ -417,6 +422,12 @@ function smartBoundaryRegex(phrase: string, flags: string): RegExp {
   return new RegExp(`${prefix}${escaped}${suffix}`, flags);
 }
 
+const HEDGING_REPLACEMENTS: Record<string, string> = {
+  'could potentially': 'could',
+  'may possibly': 'may',
+  'might be able to': 'might',
+};
+
 function stripLeadingClausePreserveCase(
   text: string,
   pattern: RegExp,
@@ -488,6 +499,25 @@ export function applyQuickToneFixes(
       continue;
     }
 
+    if (t.rule === 'ai-tells.StackedHedging') {
+      const lowerPhrase = phrase.toLowerCase();
+      if (lowerPhrase in HEDGING_REPLACEMENTS) {
+        const before = updated;
+        updated = updated.replace(smartBoundaryRegex(phrase, 'gi'), (m) =>
+          preserveCase(m, HEDGING_REPLACEMENTS[lowerPhrase]),
+        );
+        if (updated !== before) removedCount += 1;
+      } else {
+        const hedgePattern = new RegExp(`${prefix}${escaped}${suffix}[ \\t]*([A-Za-z])?`, 'gi');
+        const res = stripLeadingClausePreserveCase(updated, hedgePattern);
+        if (res.changed) {
+          updated = res.text;
+          removedCount += 1;
+        }
+      }
+      continue;
+    }
+
     if (t.rule === 'ai-tells.FillerPhrases') {
       if (phrase.toLowerCase() === 'in order to') {
         const before = updated;
@@ -546,10 +576,10 @@ export function applyQuickToneFixes(
 
 export function applySingleStageAFix(
   text: string,
-  target: { kind: 'tell' | 'bloat'; match: string; sentence?: string; suggestion?: string },
+  target: { kind: 'tell' | 'bloat' | 'clarity'; match: string; sentence?: string; suggestion?: string },
 ): { text: string; removedCount: number } {
   let updated = text;
-  if (target.kind === 'bloat' && target.sentence && updated.includes(target.sentence)) {
+  if ((target.kind === 'bloat' || target.kind === 'clarity') && target.sentence && updated.includes(target.sentence)) {
     updated = updated.replace(target.sentence, '');
     return {
       text: updated.replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim(),
@@ -557,6 +587,14 @@ export function applySingleStageAFix(
     };
   }
   if (target.kind === 'tell' && target.match) {
+    const lowerMatch = target.match.toLowerCase();
+    if (lowerMatch in HEDGING_REPLACEMENTS) {
+      const before = updated;
+      updated = updated.replace(smartBoundaryRegex(target.match, 'i'), (m) =>
+        preserveCase(m, HEDGING_REPLACEMENTS[lowerMatch]),
+      );
+      if (updated !== before) return { text: updated, removedCount: 1 };
+    }
     if (target.suggestion) {
       const idx = updated.indexOf(target.match);
       if (idx !== -1) {

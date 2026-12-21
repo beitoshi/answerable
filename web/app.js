@@ -139,6 +139,7 @@ const sampleSelect = document.getElementById('sampleSelect');
 const engineBtn = document.getElementById('engineBtn');
 const themeBtn = document.getElementById('themeBtn');
 const wordStats = document.getElementById('wordStats');
+const clarityBar = document.getElementById('clarityBar');
 const resultsArea = document.getElementById('resultsArea');
 const gateBadge = document.getElementById('gateBadge');
 const gateDetail = document.getElementById('gateDetail');
@@ -200,6 +201,50 @@ let answers = {};
 let cardModes = {};
 let cardEditText = {};
 let cardKeepReason = {};
+
+function clarityKeyForIssue(issue) {
+  return 'clarity:' + issue.rule + ':' + String(issue.sentence || '').trim().toLowerCase().slice(0, 80);
+}
+
+function formatReadingTime(seconds) {
+  if (!seconds || seconds <= 0) return '0s';
+  if (seconds < 60) return seconds + 's';
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  return s > 0 ? m + 'm ' + s + 's' : m + 'm';
+}
+
+function renderClarityBar(metrics) {
+  if (!clarityBar) return;
+  clarityBar.textContent = '';
+  if (!metrics || !metrics.sentenceCount) {
+    clarityBar.hidden = true;
+    return;
+  }
+  clarityBar.hidden = false;
+
+  const avgChip = document.createElement('span');
+  avgChip.className = 'clarity-chip ' + (metrics.avgSentenceWords > 26 ? 'warn' : 'good');
+  avgChip.textContent = 'Avg: ' + metrics.avgSentenceWords + 'w/sent';
+  clarityBar.appendChild(avgChip);
+
+  if (metrics.longestSentenceWords > 0) {
+    const longBtn = document.createElement('button');
+    longBtn.type = 'button';
+    longBtn.className = 'clarity-chip' + (metrics.longestSentenceWords >= 38 ? ' warn' : '');
+    longBtn.textContent = 'Longest: ' + metrics.longestSentenceWords + 'w';
+    longBtn.title = 'Click to highlight the longest sentence in the draft';
+    longBtn.addEventListener('click', () => {
+      setActiveHighlight(metrics.longestSentenceText || '', true);
+    });
+    clarityBar.appendChild(longBtn);
+  }
+
+  const readChip = document.createElement('span');
+  readChip.className = 'clarity-chip';
+  readChip.textContent = 'Read: ~' + formatReadingTime(metrics.readingTimeSeconds);
+  clarityBar.appendChild(readChip);
+}
 
 function stageAKeyForTell(t) {
   return 'tell:' + t.rule + ':' + String(t.match || '').toLowerCase();
@@ -317,6 +362,7 @@ function resetDraftState() {
   copyWordBtn.disabled = true;
   copyMdBtn.title = 'Scan a draft and resolve flagged items to unlock export';
   copyWordBtn.title = 'Scan a draft and resolve flagged items to unlock export';
+  renderClarityBar(null);
   if (!analyzeBtn.disabled) analyzeBtn.textContent = 'Scan Tells, Bloat & Claims';
   renderBackdrop(false);
   renderFinalBackdrop(false);
@@ -567,7 +613,10 @@ function updateFinalStats() {
   const delta = finalWords - origWords;
   const pct = Math.round((Math.abs(delta) / origWords) * 100);
   const suffix = delta < 0 ? ' (' + pct + '% shorter)' : (delta > 0 ? ' (+' + pct + '%)' : '');
-  finalStats.textContent = origWords + ' -> ' + finalWords + ' words' + suffix;
+  const origSec = Math.max(5, Math.round((origWords / 220) * 60));
+  const finalSec = finalWords > 0 ? Math.max(5, Math.round((finalWords / 220) * 60)) : 0;
+  const readNote = origSec !== finalSec ? ' | ' + formatReadingTime(origSec) + ' -> ' + formatReadingTime(finalSec) + ' read' : '';
+  finalStats.textContent = origWords + ' -> ' + finalWords + ' words' + suffix + readNote;
 }
 
 function setActiveHighlight(text, scrollToActive = false, claimId = '') {
@@ -742,6 +791,7 @@ async function runAnalyze(preserveInitial = false) {
     currentAnalysis = data;
     lastScannedKey = currentScanKey();
     if (staleScanNotice) staleScanNotice.hidden = true;
+    renderClarityBar(data.clarity?.metrics || null);
     if (data.engineInfo) updateEnginePill(data.engineInfo);
     showWarning(data.llmWarning || '');
     if (!preserveInitial) {
@@ -900,6 +950,87 @@ function renderResults() {
     }
 
     resultsArea.appendChild(card);
+  }
+
+  // Advisory Clarity & Conciseness Card (Run-ons, Dense Paragraphs, Abstract Fog, Redundant Echo)
+  const clarityIssues = currentAnalysis.clarity?.issues || [];
+  if (clarityIssues.length > 0) {
+    const cCard = document.createElement('div');
+    cCard.className = 'card amber';
+    const cHeader = document.createElement('div');
+    cHeader.className = 'panel-header';
+    const cTitle = document.createElement('strong');
+    cTitle.textContent = 'Clarity & Conciseness: ' + clarityIssues.length + ' structural note' + (clarityIssues.length === 1 ? '' : 's') + ' (advisory)';
+    cHeader.appendChild(cTitle);
+    cCard.appendChild(cHeader);
+
+    const cList = document.createElement('ul');
+    cList.className = 'flag-list';
+    const labelMap = {
+      'clarity.RunOnSentence': 'Run-on',
+      'clarity.DenseParagraph': 'Dense paragraph',
+      'clarity.AbstractFog': 'Abstract fog',
+      'clarity.RedundantEcho': 'Redundant echo'
+    };
+
+    for (const issue of clarityIssues) {
+      const li = document.createElement('li');
+      li.className = 'flag-row';
+      li.addEventListener('mouseenter', () => setActiveHighlight(issue.sentence, false));
+      li.addEventListener('click', () => setActiveHighlight(issue.sentence, true));
+
+      const span = document.createElement('span');
+      const tag = labelMap[issue.rule] || 'Clarity';
+      span.textContent = '[' + tag + '] "' + issue.match + '" : ' + issue.message;
+      li.appendChild(span);
+
+      const actions = document.createElement('div');
+      actions.className = 'flag-row-actions';
+
+      if (issue.canCut) {
+        const cutBtn = document.createElement('button');
+        cutBtn.type = 'button';
+        cutBtn.className = 'mini-btn';
+        cutBtn.textContent = 'Cut';
+        cutBtn.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          try {
+            stageAUndoStack.push(draftInput.value);
+            const data = await apiApplyStageA({
+              text: draftInput.value,
+              profile: profileSelect.value,
+              onlyMatch: { kind: 'clarity', match: issue.match, sentence: issue.sentence }
+            });
+            draftInput.value = data.text;
+            hasManualFinalEdit = false;
+            manualEditNotice.hidden = true;
+            updateWordCount();
+            saveDraftToStorage();
+            await runAnalyze(true);
+          } catch (err) {
+            showError(err instanceof Error ? err.message : 'Failed to cut sentence.');
+          }
+        });
+        actions.appendChild(cutBtn);
+      }
+
+      const dismissBtn = document.createElement('button');
+      dismissBtn.type = 'button';
+      dismissBtn.className = 'mini-btn';
+      dismissBtn.textContent = 'Dismiss';
+      dismissBtn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        dismissedStageA.push(clarityKeyForIssue(issue));
+        await runAnalyze(true);
+      });
+      actions.appendChild(dismissBtn);
+
+      li.appendChild(actions);
+      cList.appendChild(li);
+    }
+
+    cCard.appendChild(cList);
+    resultsArea.appendChild(cCard);
   }
 
   // Stage B Claim Cards (3-mode: Edit sentence | Keep as-is | Cut sentence)
@@ -1158,7 +1289,8 @@ async function evaluateGate(scrollToActive = false) {
       gateBadge.textContent = 'Ship Gate: FAIL';
     }
     const waiverNote = (report.unverifiedWaivers || 0) > 0 ? ' | Unverified waivers: ' + report.unverifiedWaivers : '';
-    gateDetail.textContent = 'Tells: ' + report.tellsRemaining + ' | Bloat: ' + report.bloatRemaining + ' | Unsupported: ' + report.counts.unsupported + waiverNote + ' | Specifics: ' + (report.groundedSpecifics.passed ? 'PASS' : report.groundedSpecifics.detail);
+    const clarityNote = (report.clarityRemaining || 0) > 0 ? ' | Clarity: ' + report.clarityRemaining : '';
+    gateDetail.textContent = 'Tells: ' + report.tellsRemaining + ' | Bloat: ' + report.bloatRemaining + ' | Unsupported: ' + report.counts.unsupported + waiverNote + clarityNote + ' | Specifics: ' + (report.groundedSpecifics.passed ? 'PASS' : report.groundedSpecifics.detail);
     if (claimProgress) {
       const totalClaims = currentAnalysis.claims.length;
       const resolvedCount = Math.max(0, totalClaims - report.counts.unsupported);
