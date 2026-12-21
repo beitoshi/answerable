@@ -198,6 +198,30 @@ test('compiled browser engine achieves parity with Node engine on IDOR and CVE-2
       bundle,
     );
     assert.equal(cveGate.passed, true);
+    assert.equal(cveGate.gateStatus, 'pass_defended');
+
+    // Verify Ground Truth cross-checker and pass_waived parity in compiled browser engine
+    const badDraft = 'Calling /api/v2/admin/export returned HTTP 200 (CVE-2026-9999).';
+    const realLog = 'GET /api/v1/profile HTTP/1.1\nHTTP/1.1 403 Forbidden';
+    const nodeGt = await analyzeDraft(badDraft, { profile: 'finding', groundTruth: realLog });
+    const webGt = browserEngine.analyzeDraftOffline(badDraft, bundle, {
+      profile: 'finding',
+      groundTruth: realLog,
+    });
+    assert.equal(webGt.groundTruthUsed, nodeGt.groundTruthUsed);
+    assert.deepEqual(webGt.claims, nodeGt.claims);
+    assert.equal(webGt.claims[0]?.groundTruthMismatch, true);
+
+    const emptyWaivers: ClaimResolution[] = webGt.claims.map((c) => ({
+      claimId: c.id,
+      claimText: c.text,
+      resolution: 'waived',
+      answer: '',
+      updatedText: '',
+    }));
+    const webWaivedGate = browserEngine.evaluateShipGateOffline(badDraft, webGt, emptyWaivers, bundle, {});
+    assert.equal(webWaivedGate.gateStatus, 'pass_waived');
+    assert.equal(webWaivedGate.unverifiedWaivers, webGt.claims.length);
   } finally {
     rmSync(outDir, { recursive: true, force: true });
   }

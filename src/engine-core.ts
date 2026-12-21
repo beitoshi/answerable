@@ -43,6 +43,7 @@ export function analyzeDraftOffline(
     profile?: Profile;
     mode?: Mode;
     diff?: string;
+    groundTruth?: string;
     dismissedStageA?: string[];
   } = {},
 ): AnalysisResult {
@@ -57,10 +58,12 @@ export function analyzeDraftOffline(
   const bloat = scanBloatWithRules(text, bundle.bloat).filter(
     (b) => !dismissed.has(stageAKeyForBloat(b)),
   );
-  const rawClaims = extractDeterministicClaims(text, profile, options.diff).slice(
-    0,
-    capForMode(mode),
-  );
+  const rawClaims = extractDeterministicClaims(
+    text,
+    profile,
+    options.diff,
+    options.groundTruth,
+  ).slice(0, capForMode(mode));
 
   const claims = rawClaims.map((c) => {
     const quickRewrites: Array<{ label: string; text: string }> = [];
@@ -94,6 +97,7 @@ export function analyzeDraftOffline(
     bloat,
     claims,
     groundedSpecifics,
+    groundTruthUsed: Boolean((options.groundTruth || options.diff || '').trim()),
   };
 }
 
@@ -169,6 +173,7 @@ export function evaluateShipGateOffline(
 
   const claimStatuses: Record<string, { valid: boolean; reason?: string }> = {};
   const tellScanFn = (sample: string) => scanTellsWithRules(sample, bundle.aiTells);
+  let unverifiedWaivers = 0;
 
   for (const claim of analysis.claims) {
     const res = resolutionById.get(claim.id) ?? claim.cachedResolution;
@@ -195,6 +200,9 @@ export function evaluateShipGateOffline(
         claimStatuses[claim.id] = { valid: false, reason: check.reason };
         continue;
       }
+      if (res.resolution === 'waived' && !(res.answer || '').trim()) {
+        unverifiedWaivers += 1;
+      }
     }
     claimStatuses[claim.id] = { valid: true };
     counts[res.resolution] += 1;
@@ -206,6 +214,11 @@ export function evaluateShipGateOffline(
     currentBloat.length === 0 &&
     counts.unsupported === 0 &&
     groundedSpecifics.passed;
+  const gateStatus: ShipGateReport['gateStatus'] = !passed
+    ? 'fail'
+    : unverifiedWaivers > 0
+      ? 'pass_waived'
+      : 'pass_defended';
 
   return {
     passed,
@@ -218,6 +231,8 @@ export function evaluateShipGateOffline(
     counts,
     groundedSpecifics,
     claimStatuses,
+    unverifiedWaivers,
+    gateStatus,
     receiptHash: passed ? hashText(patchedText) : undefined,
     patchedText,
     replacements,

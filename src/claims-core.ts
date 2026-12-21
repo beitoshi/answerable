@@ -200,8 +200,94 @@ function hasCommitHash(text: string): boolean {
   return matches.some((token) => /[0-9]/.test(token) && /[a-f]/i.test(token));
 }
 
-export function extractDeterministicClaims(text: string, profile: Profile, diff?: string): Claim[] {
+function checkGroundTruthEntities(
+  sentence: string,
+  evidence?: string,
+): { missingEntities: string[]; note: string } {
+  if (!evidence || !evidence.trim()) {
+    return { missingEntities: [], note: '' };
+  }
+  const lowerEv = evidence.toLowerCase();
+  const missing: string[] = [];
+  const seen = new Set<string>();
+  const addMissing = (entity: string) => {
+    const key = entity.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      missing.push(entity);
+    }
+  };
+
+  // 1. API endpoints / URL paths (e.g. /api/v2/invoices/{id} or /api/v2/admin/export)
+  const matchedEndpointKeys = new Set<string>();
+  for (const m of sentence.matchAll(/(?:^|[\s(`"'])(\/[a-z0-9_.-]+(?:\/[a-z0-9_.{}:<>-]+)+)/gi)) {
+    const rawPath = m[1].replace(/[.,;:!?)'"]+$/, '');
+    if (rawPath.startsWith('//')) continue;
+    const lowerPath = rawPath.toLowerCase();
+    // Skip paths that are obviously closing HTML or simple regex/note markers
+    if (/^\/[a-z]+\s/.test(rawPath)) continue;
+    matchedEndpointKeys.add(lowerPath.replace(/^\/+/, ''));
+
+    if (lowerEv.includes(lowerPath)) continue;
+    const placeholderIdx = lowerPath.search(/[\{\<:]/);
+    if (placeholderIdx > 1) {
+      const prefix = lowerPath.slice(0, placeholderIdx).replace(/\/+$/, '');
+      if (prefix.length >= 2 && lowerEv.includes(prefix)) continue;
+    }
+    addMissing(rawPath);
+  }
+
+  // 2. HTTP status codes (e.g. HTTP 200 -> matches HTTP/1.1 200, HTTP/2 200, status 200)
+  for (const m of sentence.matchAll(/\bHTTP\s*([1-5]\d{2})\b/gi)) {
+    const code = m[1];
+    const codeRe = new RegExp(`(?:http(?:/[12](?:\\.\\d)?)?\\s+${code}|status\\s*[:=]?\\s*${code})\\b`, 'i');
+    if (!codeRe.test(evidence)) {
+      addMissing(`HTTP ${code}`);
+    }
+  }
+
+  // 3. CVEs
+  for (const m of sentence.matchAll(/\bCVE-\d{4}-\d{4,7}\b/gi)) {
+    if (!lowerEv.includes(m[0].toLowerCase())) {
+      addMissing(m[0].toUpperCase());
+    }
+  }
+
+  // 4. Commit hashes (7-40 hex chars with at least one digit and one a-f letter)
+  for (const m of sentence.matchAll(/\b[0-9a-f]{7,40}\b/gi)) {
+    const token = m[0];
+    if (/[0-9]/.test(token) && /[a-f]/i.test(token)) {
+      if (!lowerEv.includes(token.toLowerCase())) {
+        addMissing(token);
+      }
+    }
+  }
+
+  // 5. Repo file paths (e.g. runtime/compiler/bean_check.vim)
+  for (const m of sentence.matchAll(/\b(?:[a-z0-9_.-]+\/)+[a-z0-9_.-]+\.[a-z0-9]{1,8}\b/gi)) {
+    const rawFile = m[0].replace(/[.,;:!?)'"]+$/, '');
+    const lowerFile = rawFile.toLowerCase();
+    if (matchedEndpointKeys.has(lowerFile)) continue;
+    if (lowerEv.includes(lowerFile)) continue;
+    const parts = lowerFile.split('/');
+    if (parts.length >= 2 && lowerEv.includes(parts.slice(-2).join('/'))) continue;
+    addMissing(rawFile);
+  }
+
+  return {
+    missingEntities: missing,
+    note: missing.length > 0 ? `Not found in pasted ground truth: ${missing.slice(0, 3).join(', ')}.` : '',
+  };
+}
+
+export function extractDeterministicClaims(
+  text: string,
+  profile: Profile,
+  diff?: string,
+  groundTruth?: string,
+): Claim[] {
   const sentences = splitProseSentences(text, profile);
+  const evidence = [diff, groundTruth].filter((s) => s && s.trim()).join('\n').trim();
   const claims: Claim[] = [];
   const seenIds = new Set<string>();
 
@@ -211,7 +297,8 @@ export function extractDeterministicClaims(text: string, profile: Profile, diff?
     const id = hashText(s).slice(0, 16);
     if (seenIds.has(id)) continue;
 
-    const diffCheck = checkDiffSupport(normalized, diff);
+    const gtCheck = checkGroundTruthEntities(normalized, evidence || undefined);
+    const diffCheck = checkDiffSupport(normalized, evidence || undefined);
     const hasMetric = /(?:\b\d+(?:\.\d+)?%(?!\w)|\b(?:\d+\s*(?:ms|s|rps|x)|cvss\s*\d+(?:\.\d+)?)\b)/i.test(normalized);
     const hasCveOrSeverity =
       profile === 'finding' &&
@@ -241,7 +328,16 @@ export function extractDeterministicClaims(text: string, profile: Profile, diff?
     let question = '';
     let suggestions: string[] = [];
 
-    if (hasMetric || hasCveOrSeverity) {
+    if (gtCheck.missingEntities.length > 0) {
+      category = 'assertion';
+      priority = 1;
+      question = `Not found in your pasted ground truth (${gtCheck.missingEntities.slice(0, 3).join(', ')}). Did you verify "${normalized.slice(0, 70)}..."?`;
+      suggestions = [
+        'Replace with exact value from ground truth',
+        'Cut the unverified detail',
+        'Keep as-is with source',
+      ];
+    } else if (hasMetric || hasCveOrSeverity) {
       category = 'metric';
       priority = diffCheck.mentionedInDiff ? (hasCveOrSeverity ? 1 : 2) : 1;
       if (profile === 'finding' && /cvss/i.test(normalized)) {
@@ -359,7 +455,10 @@ export function extractDeterministicClaims(text: string, profile: Profile, diff?
         question,
         suggestions,
         line: item.line,
-        diffMismatch: !diffCheck.mentionedInDiff,
+        diffMismatch: !diffCheck.mentionedInDiff || gtCheck.missingEntities.length > 0,
+        ...(gtCheck.missingEntities.length > 0
+          ? { groundTruthMismatch: true, missingEntities: gtCheck.missingEntities }
+          : {}),
       });
     }
   }

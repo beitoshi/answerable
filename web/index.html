@@ -49,10 +49,18 @@
         <span class="meta" id="wordStats">0 words</span>
       </div>
       <div id="errorBanner" class="error-banner" role="alert" hidden></div>
+      <div id="warningBanner" class="warning-banner" role="status" hidden></div>
       <div class="editor-wrap editor-wrap-tall">
         <div id="editorBackdrop" class="editor-backdrop" aria-hidden="true"></div>
         <textarea id="draftInput" placeholder="Paste AI-generated text here (Cmd/Ctrl+Enter to scan)..."></textarea>
       </div>
+      <details id="groundTruthBox" class="ground-truth-box">
+        <summary>
+          <span>Optional: Attach Ground Truth (git diff, Burp/curl log, PoC output)</span>
+          <span id="groundTruthStatus" class="meta"></span>
+        </summary>
+        <textarea id="groundTruthInput" class="ground-truth-textarea" placeholder="Paste git diff, HTTP trace, or raw tool output to cross-check endpoints, files, HTTP codes, CVEs, and commit hashes offline..."></textarea>
+      </details>
       <div class="action-row">
         <button id="clearBtn" type="button">Clear</button>
         <button id="analyzeBtn" class="primary" type="button">Scan Tells, Bloat &amp; Claims</button>

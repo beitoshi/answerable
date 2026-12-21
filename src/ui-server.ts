@@ -198,12 +198,14 @@ export async function handleUiRequest(req: IncomingMessage, res: ServerResponse)
         text: string;
         profile?: Profile;
         mode?: Mode;
+        groundTruth?: string;
         dismissedStageA?: string[];
       }>(req);
       const config = loadConfig();
       const analysis = await analyzeDraft(body.text ?? '', {
         profile: body.profile ?? 'finding',
         mode: body.mode ?? 'default',
+        groundTruth: body.groundTruth,
         config,
         dismissedStageA: body.dismissedStageA ?? [],
       });

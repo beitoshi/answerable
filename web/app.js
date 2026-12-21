@@ -54,12 +54,14 @@ let draftSaveTimer = null;
 function saveDraftToStorage() {
   try {
     const text = draftInput.value;
-    if (!text.trim()) {
+    const gt = groundTruthInput ? groundTruthInput.value : '';
+    if (!text.trim() && !gt.trim()) {
       localStorage.removeItem(DRAFT_STORAGE_KEY);
       return;
     }
     localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify({
       draft: text,
+      groundTruth: gt,
       profile: profileSelect.value,
       mode: modeSelect.value,
       savedAt: Date.now()
@@ -67,6 +69,23 @@ function saveDraftToStorage() {
   } catch {
     // Ignore storage quota or private-mode failures
   }
+}
+
+function updateGroundTruthStatus() {
+  if (!groundTruthStatus || !groundTruthInput) return;
+  const hasGt = groundTruthInput.value.trim().length > 0;
+  groundTruthStatus.textContent = hasGt ? 'Attached' : '';
+}
+
+function showWarning(msg) {
+  if (!warningBanner) return;
+  if (!msg) {
+    warningBanner.hidden = true;
+    warningBanner.textContent = '';
+    return;
+  }
+  warningBanner.hidden = false;
+  warningBanner.textContent = msg;
 }
 
 function scheduleSaveDraft() {
@@ -89,10 +108,17 @@ function restoreSavedDraft() {
     if (!raw) return;
     const saved = JSON.parse(raw);
     if (!saved || typeof saved.draft !== 'string' || !saved.draft.trim()) return;
-    draftInput.value = saved.draft;
+    if (saved.draft) {
+      draftInput.value = saved.draft;
+      originalSnapshot = saved.draft;
+    }
+    if (groundTruthInput && typeof saved.groundTruth === 'string' && saved.groundTruth.trim()) {
+      groundTruthInput.value = saved.groundTruth;
+      if (groundTruthBox) groundTruthBox.open = true;
+      updateGroundTruthStatus();
+    }
     if (saved.profile) profileSelect.value = saved.profile;
     if (saved.mode) modeSelect.value = saved.mode;
-    originalSnapshot = saved.draft;
     updateWordCount();
     resultsArea.textContent = 'Restored your last local draft from browser storage. Click "Scan Tells, Bloat & Claims" to continue, or Clear to start fresh.';
   } catch {
@@ -117,6 +143,10 @@ const resultsArea = document.getElementById('resultsArea');
 const gateBadge = document.getElementById('gateBadge');
 const gateDetail = document.getElementById('gateDetail');
 const errorBanner = document.getElementById('errorBanner');
+const warningBanner = document.getElementById('warningBanner');
+const groundTruthBox = document.getElementById('groundTruthBox');
+const groundTruthInput = document.getElementById('groundTruthInput');
+const groundTruthStatus = document.getElementById('groundTruthStatus');
 const manualEditNotice = document.getElementById('manualEditNotice');
 const resetFinalBtn = document.getElementById('resetFinalBtn');
 const analyzeBtn = document.getElementById('analyzeBtn');
@@ -213,6 +243,7 @@ function resetDraftState() {
   renderBackdrop(false);
   renderFinalBackdrop(false);
   showError('');
+  showWarning('');
 }
 
 function initTheme() {
@@ -479,6 +510,12 @@ draftInput.addEventListener('input', () => {
 });
 profileSelect.addEventListener('change', scheduleSaveDraft);
 modeSelect.addEventListener('change', scheduleSaveDraft);
+if (groundTruthInput) {
+  groundTruthInput.addEventListener('input', () => {
+    updateGroundTruthStatus();
+    scheduleSaveDraft();
+  });
+}
 draftInput.addEventListener('scroll', syncScroll);
 finalOutput.addEventListener('input', () => {
   hasManualFinalEdit = true;
@@ -502,6 +539,8 @@ draftInput.addEventListener('keydown', (e) => {
 
 clearBtn.addEventListener('click', () => {
   draftInput.value = '';
+  if (groundTruthInput) groundTruthInput.value = '';
+  updateGroundTruthStatus();
   originalSnapshot = '';
   clearSavedDraft();
   updateWordCount();
@@ -575,10 +614,12 @@ async function runAnalyze(preserveInitial = false) {
       text,
       profile: profileSelect.value,
       mode: modeSelect.value,
+      groundTruth: groundTruthInput ? groundTruthInput.value : '',
       dismissedStageA
     });
     currentAnalysis = data;
     if (data.engineInfo) updateEnginePill(data.engineInfo);
+    showWarning(data.llmWarning || '');
     if (!preserveInitial) {
       initialCounts = { tells: currentAnalysis.tells.length, bloat: currentAnalysis.bloat.length };
     }
@@ -762,13 +803,22 @@ function renderResults() {
     metaRow.className = 'card-meta';
     const label = document.createElement('span');
     label.textContent = 'Claim ' + (idx + 1) + ' of ' + totalClaims;
+    const badges = document.createElement('div');
+    badges.className = 'card-meta-badges';
+    if (claim.groundTruthMismatch || claim.diffMismatch) {
+      const mm = document.createElement('span');
+      mm.className = 'pill mismatch';
+      mm.textContent = 'Not in ground truth';
+      badges.appendChild(mm);
+    }
     const status = document.createElement('span');
     status.setAttribute('data-status-for', claim.id);
     const st = lastReport?.claimStatuses?.[claim.id];
     status.className = 'pill ' + (st?.valid ? 'pass' : 'amber');
     status.textContent = st?.valid ? 'Answered' : 'Needs answer';
+    badges.appendChild(status);
     metaRow.appendChild(label);
-    metaRow.appendChild(status);
+    metaRow.appendChild(badges);
     card.appendChild(metaRow);
 
     const q = document.createElement('strong');
@@ -847,6 +897,29 @@ function renderResults() {
       });
       card.appendChild(input);
     } else if (mode === 'keep') {
+      const attRow = document.createElement('div');
+      attRow.className = 'suggestions';
+      const profile = currentAnalysis.profile;
+      const attOptions = profile === 'finding'
+        ? ['Ran PoC myself', 'Verified in Burp / curl', 'Confirmed in target source']
+        : (profile === 'pr' || profile === 'commit' || profile === 'adr')
+          ? ['Verified in git diff', 'Ran local test / bench', 'Reviewed with team']
+          : ['Verified from primary source', 'Confirmed with owner', 'Observed in production'];
+      for (const att of attOptions) {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'chip' + (cardKeepReason[claim.id] === att ? ' active' : '');
+        chip.textContent = att;
+        chip.addEventListener('click', () => {
+          cardKeepReason[claim.id] = att;
+          answers[claim.id] = { claimId: claim.id, claimText: claim.text, resolution: 'waived', answer: att, updatedText: '' };
+          renderResults();
+          evaluateGate(false);
+        });
+        attRow.appendChild(chip);
+      }
+      card.appendChild(attRow);
+
       const hintLabel = document.createElement('div');
       hintLabel.className = 'meta';
       hintLabel.textContent = 'Optional note or source (audit check only, will not edit final output):';
@@ -946,9 +1019,22 @@ async function evaluateGate(scrollToActive = false) {
       renderFinalBackdrop(scrollToActive);
       if (activeOutputTab === 'diff') renderDiffView();
     }
-    gateBadge.className = 'pill ' + (report.passed ? 'pass' : 'fail');
-    gateBadge.textContent = report.passed ? 'Ship Gate: PASS' : 'Ship Gate: FAIL';
-    gateDetail.textContent = 'Tells: ' + report.tellsRemaining + ' | Bloat: ' + report.bloatRemaining + ' | Unsupported: ' + report.counts.unsupported + ' | Specifics: ' + (report.groundedSpecifics.passed ? 'PASS' : report.groundedSpecifics.detail);
+    if (report.gateStatus === 'pass_defended') {
+      gateBadge.className = 'pill pass';
+      gateBadge.textContent = 'Ship Gate: PASS (Defended)';
+    } else if (report.gateStatus === 'pass_waived') {
+      const w = report.unverifiedWaivers || 0;
+      gateBadge.className = 'pill amber';
+      gateBadge.textContent = 'Ship Gate: PASS (' + w + ' unverified waiver' + (w === 1 ? '' : 's') + ')';
+    } else if (report.passed) {
+      gateBadge.className = 'pill pass';
+      gateBadge.textContent = 'Ship Gate: PASS';
+    } else {
+      gateBadge.className = 'pill fail';
+      gateBadge.textContent = 'Ship Gate: FAIL';
+    }
+    const waiverNote = (report.unverifiedWaivers || 0) > 0 ? ' | Unverified waivers: ' + report.unverifiedWaivers : '';
+    gateDetail.textContent = 'Tells: ' + report.tellsRemaining + ' | Bloat: ' + report.bloatRemaining + ' | Unsupported: ' + report.counts.unsupported + waiverNote + ' | Specifics: ' + (report.groundedSpecifics.passed ? 'PASS' : report.groundedSpecifics.detail);
     copyMdBtn.disabled = !report.passed;
     copyWordBtn.disabled = !report.passed;
 
