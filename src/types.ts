@@ -72,6 +72,30 @@ export interface DefenseReceipt {
   }>;
 }
 
+export interface ClarityIssue {
+  rule: 'clarity.RunOnSentence' | 'clarity.DenseParagraph' | 'clarity.AbstractFog' | 'clarity.RedundantEcho';
+  match: string;
+  sentence: string;
+  message: string;
+  hint?: string;
+  canCut?: boolean;
+  line: number;
+  offset: number;
+}
+
+export interface ClarityMetrics {
+  sentenceCount: number;
+  avgSentenceWords: number;
+  longestSentenceWords: number;
+  longestSentenceText: string;
+  readingTimeSeconds: number;
+}
+
+export interface ClarityReport {
+  metrics: ClarityMetrics;
+  issues: ClarityIssue[];
+}
+
 export interface ShipGateReport {
   passed: boolean;
   profile: Profile;
@@ -94,6 +118,8 @@ export interface ShipGateReport {
   claimStatuses?: Record<string, { valid: boolean; reason?: string }>;
   unverifiedWaivers?: number;
   gateStatus?: 'pass_defended' | 'pass_waived' | 'fail';
+  clarityRemaining?: number;
+  clarityMetrics?: ClarityMetrics;
   receiptHash?: string;
 }
 
@@ -111,6 +137,7 @@ export interface AnalysisResult {
     passed: boolean;
     detail: string;
   };
+  clarity?: ClarityReport;
   groundTruthUsed?: boolean;
   llmWarning?: string;
 }

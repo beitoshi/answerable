@@ -222,6 +222,14 @@ test('compiled browser engine achieves parity with Node engine on IDOR and CVE-2
     const webWaivedGate = browserEngine.evaluateShipGateOffline(badDraft, webGt, emptyWaivers, bundle, {});
     assert.equal(webWaivedGate.gateStatus, 'pass_waived');
     assert.equal(webWaivedGate.unverifiedWaivers, webGt.claims.length);
+
+    // Verify clarity-core parity between Node and compiled browser engine
+    const wordSalad =
+      'Due to the fact that the gateway receives an unauthenticated request from an external client, it forwards the payload directly to the billing worker, which processes the record without verifying tenant ownership, thereby exposing private invoices to unauthorized callers.';
+    const nodeClarity = await analyzeDraft(wordSalad, { profile: 'finding' });
+    const webClarity = browserEngine.analyzeDraftOffline(wordSalad, bundle, { profile: 'finding' });
+    assert.deepEqual(webClarity.clarity, nodeClarity.clarity);
+    assert.ok(webClarity.clarity && webClarity.clarity.issues.length >= 1);
   } finally {
     rmSync(outDir, { recursive: true, force: true });
   }

@@ -1,4 +1,5 @@
 import { capForMode, extractDeterministicClaims } from './claims-core.ts';
+import { clarityKeyForIssue, runClarityScan } from './clarity-core.ts';
 import { countWords, hashText } from './parser.ts';
 import {
   applyResolutionsWithMap,
@@ -85,6 +86,11 @@ export function analyzeDraftOffline(
   const bloatWordCount = bloat.reduce((sum, b) => sum + countWords(b.sentence), 0);
   const bloatPercent = wordCount > 0 ? Math.min(100, Math.round((bloatWordCount / wordCount) * 100)) : 0;
   const groundedSpecifics = checkGroundedSpecifics(text, profile);
+  const rawClarity = runClarityScan(text);
+  const clarity = {
+    metrics: rawClarity.metrics,
+    issues: rawClarity.issues.filter((i) => !dismissed.has(clarityKeyForIssue(i))),
+  };
 
   return {
     profile,
@@ -97,6 +103,7 @@ export function analyzeDraftOffline(
     bloat,
     claims,
     groundedSpecifics,
+    clarity,
     groundTruthUsed: Boolean((options.groundTruth || options.diff || '').trim()),
   };
 }
@@ -108,7 +115,7 @@ export function applyStageAOffline(
     profile?: Profile;
     dismissedStageA?: string[];
     onlyMatch?: {
-      kind: 'tell' | 'bloat';
+      kind: 'tell' | 'bloat' | 'clarity';
       match: string;
       sentence?: string;
       suggestion?: string;
@@ -220,6 +227,11 @@ export function evaluateShipGateOffline(
       ? 'pass_waived'
       : 'pass_defended';
 
+  const rawClarity = runClarityScan(patchedText);
+  const clarityRemaining = rawClarity.issues.filter(
+    (i) => !dismissed.has(clarityKeyForIssue(i)),
+  ).length;
+
   return {
     passed,
     profile: analysis.profile,
@@ -233,6 +245,8 @@ export function evaluateShipGateOffline(
     claimStatuses,
     unverifiedWaivers,
     gateStatus,
+    clarityRemaining,
+    clarityMetrics: rawClarity.metrics,
     receiptHash: passed ? hashText(patchedText) : undefined,
     patchedText,
     replacements,

@@ -1,5 +1,6 @@
 import { runBloatScan } from './bloat-scanner.ts';
 import { extractAndTriageClaimsDetailed } from './claims.ts';
+import { clarityKeyForIssue, runClarityScan } from './clarity-core.ts';
 import { loadConfig, type AnswerableConfig } from './config.ts';
 import { countWords, hashText } from './parser.ts';
 import { computeSuggestionPatch } from './patcher.ts';
@@ -81,6 +82,11 @@ export async function analyzeDraft(text: string, options: AnalyzeOptions = {}): 
   const bloatWordCount = bloat.reduce((sum, b) => sum + countWords(b.sentence), 0);
   const bloatPercent = wordCount > 0 ? Math.min(100, Math.round((bloatWordCount / wordCount) * 100)) : 0;
   const groundedSpecifics = checkGroundedSpecifics(text, profile);
+  const rawClarity = runClarityScan(text);
+  const clarity = {
+    metrics: rawClarity.metrics,
+    issues: rawClarity.issues.filter((i) => !dismissed.has(clarityKeyForIssue(i))),
+  };
 
   return {
     profile,
@@ -93,6 +99,7 @@ export async function analyzeDraft(text: string, options: AnalyzeOptions = {}): 
     bloat,
     claims,
     groundedSpecifics,
+    clarity,
     groundTruthUsed: Boolean((options.groundTruth || options.diff || '').trim()),
     ...(llmWarning ? { llmWarning } : {}),
   };
@@ -176,6 +183,11 @@ export function evaluateShipGate(
       ? 'pass_waived'
       : 'pass_defended';
 
+  const rawClarity = runClarityScan(text);
+  const clarityRemaining = rawClarity.issues.filter(
+    (i) => !dismissed.has(clarityKeyForIssue(i)),
+  ).length;
+
   return {
     passed,
     profile: analysis.profile,
@@ -189,6 +201,8 @@ export function evaluateShipGate(
     claimStatuses,
     unverifiedWaivers,
     gateStatus,
+    clarityRemaining,
+    clarityMetrics: rawClarity.metrics,
     receiptHash: passed ? hashText(text) : undefined,
   };
 }

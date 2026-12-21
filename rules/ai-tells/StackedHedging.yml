@@ -1,0 +1,11 @@
+extends: existence
+message: "Tighten stacked hedging or filler opener '%s'."
+ignorecase: true
+level: warning
+tokens:
+  - "could potentially"
+  - "may possibly"
+  - "might be able to"
+  - "it was observed that"
+  - "it can be seen that"
+  - "there is a possibility that"

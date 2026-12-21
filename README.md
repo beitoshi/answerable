@@ -24,7 +24,7 @@ Answerable sits between an AI-assisted draft and the moment you paste, publish, 
   <img alt="Answerable Paste-to-Report Workbench scanning an AI-drafted pentest finding" src="assets/workbench-light.png" width="100%">
 </picture>
 
-The Paste-to-Report Workbench highlights flagged claims in your raw AI draft alongside Stage A tone/bloat cleanup (with `Fix All`, per-item `Use` / `Cut`, and `Dismiss`), an optional **Ground Truth** drawer (`git diff`, Burp/curl logs, PoC output), and Stage B 3-mode claim cards (`Edit sentence`, `Keep as-is` with 1-click attestation chips, or `Cut sentence`). Changes appear live in the final output and stay blocked from **Copy for Word** until the ship gate passes.
+The Paste-to-Report Workbench highlights flagged claims in your raw AI draft alongside Stage A tone/bloat cleanup (`Fix All`, per-item `Use` / `Cut`, and `Dismiss`). It also includes an optional **Ground Truth** drawer (`git diff`, Burp/curl logs, PoC output) and Stage B 3-mode claim cards (`Edit sentence`, `Keep as-is` with 1-click attestation chips, or `Cut sentence`). Changes appear live in the final output and stay blocked from **Copy for Word** until the ship gate passes.
 
 <details>
   <summary><strong>See Diff View and Ship Gate PASS (174 to 52 words, 70% shorter)</strong></summary>

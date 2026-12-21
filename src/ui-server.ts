@@ -220,7 +220,7 @@ export async function handleUiRequest(req: IncomingMessage, res: ServerResponse)
         profile?: Profile;
         dismissedStageA?: string[];
         onlyMatch?: {
-          kind: 'tell' | 'bloat';
+          kind: 'tell' | 'bloat' | 'clarity';
           match: string;
           sentence?: string;
           suggestion?: string;

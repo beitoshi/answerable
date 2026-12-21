@@ -17,6 +17,7 @@ export const CORE_ENGINE_MODULES = [
   'hash.ts',
   'parser.ts',
   'vale-core.ts',
+  'clarity-core.ts',
   'claims-core.ts',
   'validator-core.ts',
   'patcher.ts',
