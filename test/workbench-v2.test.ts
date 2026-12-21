@@ -129,12 +129,28 @@ test('ui-server enforces Host/Origin security checks, serves /web assets with CS
       assert.ok(res.body.includes('value="advisory"'), 'Expected Security Advisory sample option');
       assert.ok(res.body.includes('groundTruthInput'), 'Expected Ground Truth drawer input');
       assert.ok(res.body.includes('warningBanner'), 'Expected LLM warning banner');
+      assert.ok(res.body.includes('aria-label="Raw AI output draft"'), 'Expected draft aria-label');
+      assert.ok(res.body.includes('aria-controls="cleanOutputWrap"'), 'Expected tab aria-controls');
+      assert.ok(res.body.includes('role="tabpanel"'), 'Expected tabpanel role');
+      assert.ok(res.body.includes('clearUndoNotice'), 'Expected undo-clear banner');
+      assert.ok(res.body.includes('staleScanNotice'), 'Expected stale-scan banner');
+      assert.ok(res.body.includes('claimProgress'), 'Expected claim progress counter');
+    }
+    if (asset === '/web/styles.css') {
+      assert.ok(res.body.includes('--amber-text'), 'Expected WCAG amber text token');
+      assert.ok(res.body.includes('--emerald-text'), 'Expected WCAG emerald text token');
+      assert.ok(res.body.includes(':focus-within'), 'Expected editor focus-within ring');
+      assert.ok(res.body.includes('prefers-reduced-motion'), 'Expected reduced motion support');
     }
     if (asset === '/web/app.js') {
       assert.ok(res.body.includes('answerable-workbench-draft-v1'), 'Expected localStorage draft persistence key');
       assert.ok(res.body.includes('SAMPLE_ADVISORY'), 'Expected synthetic security advisory sample');
       assert.ok(res.body.includes('Ran PoC myself'), 'Expected 1-click attestation chips');
       assert.ok(res.body.includes('pass_defended'), 'Expected 3-state gate badge handling');
+      assert.ok(res.body.includes('renderEmptyState'), 'Expected 1-click empty state starters');
+      assert.ok(res.body.includes('undoClearBtn'), 'Expected undo clear behavior');
+      assert.ok(res.body.includes('updateStaleNotice'), 'Expected stale scan indicator');
+      assert.ok(res.body.includes('trapModalFocus'), 'Expected modal focus trap');
     }
   }
 

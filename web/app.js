@@ -144,6 +144,11 @@ const gateBadge = document.getElementById('gateBadge');
 const gateDetail = document.getElementById('gateDetail');
 const errorBanner = document.getElementById('errorBanner');
 const warningBanner = document.getElementById('warningBanner');
+const clearUndoNotice = document.getElementById('clearUndoNotice');
+const undoClearBtn = document.getElementById('undoClearBtn');
+const staleScanNotice = document.getElementById('staleScanNotice');
+const rescanBtn = document.getElementById('rescanBtn');
+const claimProgress = document.getElementById('claimProgress');
 const groundTruthBox = document.getElementById('groundTruthBox');
 const groundTruthInput = document.getElementById('groundTruthInput');
 const groundTruthStatus = document.getElementById('groundTruthStatus');
@@ -186,6 +191,9 @@ let hasManualFinalEdit = false;
 let activeOutputTab = 'clean';
 let gateSeq = 0;
 let gateDebounceTimer = null;
+let lastClearedState = null;
+let lastScannedKey = '';
+let lastFocusedBeforeModal = null;
 let stageAUndoStack = [];
 let dismissedStageA = [];
 let answers = {};
@@ -216,15 +224,82 @@ function showError(msg) {
   errorBanner.textContent = msg;
 }
 
+function currentScanKey() {
+  const gt = groundTruthInput ? groundTruthInput.value : '';
+  return profileSelect.value + '\0' + modeSelect.value + '\0' + draftInput.value + '\0' + gt;
+}
+
+function updateStaleNotice() {
+  if (!staleScanNotice) return;
+  const isStale = Boolean(currentAnalysis && lastScannedKey && currentScanKey() !== lastScannedKey);
+  staleScanNotice.hidden = !isStale;
+  if (!analyzeBtn.disabled) {
+    analyzeBtn.textContent = isStale ? 'Re-scan Draft' : 'Scan Tells, Bloat & Claims';
+  }
+}
+
+function loadSampleByKey(choice, autoScan = false) {
+  if (!choice) return;
+  if (clearUndoNotice) clearUndoNotice.hidden = true;
+  lastClearedState = null;
+  resetDraftState();
+  if (choice === 'finding') {
+    profileSelect.value = 'finding';
+    draftInput.value = SAMPLE_FINDING;
+  } else if (choice === 'advisory') {
+    profileSelect.value = 'finding';
+    draftInput.value = SAMPLE_ADVISORY;
+  } else if (choice === 'pr') {
+    profileSelect.value = 'pr';
+    draftInput.value = SAMPLE_PR;
+  }
+  originalSnapshot = draftInput.value;
+  updateWordCount();
+  saveDraftToStorage();
+  if (autoScan) {
+    runAnalyze(false);
+  }
+}
+
+function renderEmptyState(customMessage) {
+  resultsArea.textContent = '';
+  const box = document.createElement('div');
+  box.className = 'empty-starter';
+  const p = document.createElement('p');
+  p.textContent = customMessage || 'Paste AI-generated text on the left and click "Scan Tells, Bloat & Claims", or start immediately with a sample:';
+  box.appendChild(p);
+
+  const row = document.createElement('div');
+  row.className = 'starter-row';
+  const starters = [
+    { key: 'finding', label: 'Try Pentest Finding (IDOR)' },
+    { key: 'advisory', label: 'Try Security Advisory' },
+    { key: 'pr', label: 'Try PR Description' }
+  ];
+  for (const s of starters) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'starter-btn';
+    btn.textContent = s.label;
+    btn.addEventListener('click', () => loadSampleByKey(s.key, true));
+    row.appendChild(btn);
+  }
+  box.appendChild(row);
+  resultsArea.appendChild(box);
+}
+
 function resetDraftState() {
   currentAnalysis = null;
   lastReport = null;
+  lastScannedKey = '';
   lastReplacementRanges = {};
   initialCounts = { tells: 0, bloat: 0 };
   activeHighlightText = '';
   activeClaimId = '';
   hasManualFinalEdit = false;
   manualEditNotice.hidden = true;
+  if (staleScanNotice) staleScanNotice.hidden = true;
+  if (claimProgress) claimProgress.textContent = '';
   stageAUndoStack = [];
   dismissedStageA = [];
   answers = {};
@@ -234,12 +309,15 @@ function resetDraftState() {
   finalOutput.value = '';
   finalStats.textContent = '';
   diffOutputWrap.textContent = '';
-  resultsArea.textContent = 'Paste a draft on the left (or pick a sample in the header) and click "Scan Tells, Bloat & Claims".';
+  renderEmptyState();
   gateBadge.className = 'pill fail';
   gateBadge.textContent = 'Not scanned';
   gateDetail.textContent = '';
   copyMdBtn.disabled = true;
   copyWordBtn.disabled = true;
+  copyMdBtn.title = 'Scan a draft and resolve flagged items to unlock export';
+  copyWordBtn.title = 'Scan a draft and resolve flagged items to unlock export';
+  if (!analyzeBtn.disabled) analyzeBtn.textContent = 'Scan Tells, Bloat & Claims';
   renderBackdrop(false);
   renderFinalBackdrop(false);
   showError('');
@@ -505,14 +583,26 @@ function updateWordCount() {
 }
 
 draftInput.addEventListener('input', () => {
+  if (clearUndoNotice && draftInput.value.trim()) {
+    clearUndoNotice.hidden = true;
+    lastClearedState = null;
+  }
   updateWordCount();
+  updateStaleNotice();
   scheduleSaveDraft();
 });
-profileSelect.addEventListener('change', scheduleSaveDraft);
-modeSelect.addEventListener('change', scheduleSaveDraft);
+profileSelect.addEventListener('change', () => {
+  updateStaleNotice();
+  scheduleSaveDraft();
+});
+modeSelect.addEventListener('change', () => {
+  updateStaleNotice();
+  scheduleSaveDraft();
+});
 if (groundTruthInput) {
   groundTruthInput.addEventListener('input', () => {
     updateGroundTruthStatus();
+    updateStaleNotice();
     scheduleSaveDraft();
   });
 }
@@ -538,6 +628,17 @@ draftInput.addEventListener('keydown', (e) => {
 });
 
 clearBtn.addEventListener('click', () => {
+  const prevDraft = draftInput.value;
+  const prevGt = groundTruthInput ? groundTruthInput.value : '';
+  if (prevDraft.trim() || prevGt.trim()) {
+    lastClearedState = {
+      draft: prevDraft,
+      groundTruth: prevGt,
+      profile: profileSelect.value,
+      mode: modeSelect.value
+    };
+    if (clearUndoNotice) clearUndoNotice.hidden = false;
+  }
   draftInput.value = '';
   if (groundTruthInput) groundTruthInput.value = '';
   updateGroundTruthStatus();
@@ -547,23 +648,33 @@ clearBtn.addEventListener('click', () => {
   resetDraftState();
 });
 
+if (undoClearBtn) {
+  undoClearBtn.addEventListener('click', () => {
+    if (!lastClearedState) return;
+    draftInput.value = lastClearedState.draft;
+    if (groundTruthInput) {
+      groundTruthInput.value = lastClearedState.groundTruth;
+      if (groundTruthBox && lastClearedState.groundTruth.trim()) groundTruthBox.open = true;
+    }
+    profileSelect.value = lastClearedState.profile;
+    modeSelect.value = lastClearedState.mode;
+    originalSnapshot = lastClearedState.draft;
+    lastClearedState = null;
+    if (clearUndoNotice) clearUndoNotice.hidden = true;
+    updateGroundTruthStatus();
+    updateWordCount();
+    saveDraftToStorage();
+  });
+}
+
+if (rescanBtn) {
+  rescanBtn.addEventListener('click', () => runAnalyze(false));
+}
+
 sampleSelect.addEventListener('change', () => {
   const choice = sampleSelect.value;
   if (!choice) return;
-  resetDraftState();
-  if (choice === 'finding') {
-    profileSelect.value = 'finding';
-    draftInput.value = SAMPLE_FINDING;
-  } else if (choice === 'advisory') {
-    profileSelect.value = 'finding';
-    draftInput.value = SAMPLE_ADVISORY;
-  } else if (choice === 'pr') {
-    profileSelect.value = 'pr';
-    draftInput.value = SAMPLE_PR;
-  }
-  originalSnapshot = draftInput.value;
-  updateWordCount();
-  saveDraftToStorage();
+  loadSampleByKey(choice, false);
   sampleSelect.value = '';
 });
 
@@ -573,26 +684,37 @@ resetFinalBtn.addEventListener('click', () => {
   evaluateGate(false);
 });
 
-tabClean.addEventListener('click', () => {
-  activeOutputTab = 'clean';
-  tabClean.classList.add('active');
-  tabClean.setAttribute('aria-selected', 'true');
-  tabDiff.classList.remove('active');
-  tabDiff.setAttribute('aria-selected', 'false');
-  cleanOutputWrap.hidden = false;
-  diffOutputWrap.hidden = true;
-  syncFinalScroll();
-});
+function activateOutputTab(tab, moveFocus = false) {
+  activeOutputTab = tab;
+  const isClean = tab === 'clean';
+  tabClean.classList.toggle('active', isClean);
+  tabClean.setAttribute('aria-selected', isClean ? 'true' : 'false');
+  tabDiff.classList.toggle('active', !isClean);
+  tabDiff.setAttribute('aria-selected', isClean ? 'false' : 'true');
+  cleanOutputWrap.hidden = !isClean;
+  diffOutputWrap.hidden = isClean;
+  if (isClean) {
+    syncFinalScroll();
+    if (moveFocus) tabClean.focus();
+  } else {
+    renderDiffView();
+    if (moveFocus) tabDiff.focus();
+  }
+}
 
-tabDiff.addEventListener('click', () => {
-  activeOutputTab = 'diff';
-  tabDiff.classList.add('active');
-  tabDiff.setAttribute('aria-selected', 'true');
-  tabClean.classList.remove('active');
-  tabClean.setAttribute('aria-selected', 'false');
-  cleanOutputWrap.hidden = true;
-  diffOutputWrap.hidden = false;
-  renderDiffView();
+tabClean.addEventListener('click', () => activateOutputTab('clean', false));
+tabDiff.addEventListener('click', () => activateOutputTab('diff', false));
+tabClean.addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+    e.preventDefault();
+    activateOutputTab('diff', true);
+  }
+});
+tabDiff.addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+    e.preventDefault();
+    activateOutputTab('clean', true);
+  }
 });
 
 async function runAnalyze(preserveInitial = false) {
@@ -618,6 +740,8 @@ async function runAnalyze(preserveInitial = false) {
       dismissedStageA
     });
     currentAnalysis = data;
+    lastScannedKey = currentScanKey();
+    if (staleScanNotice) staleScanNotice.hidden = true;
     if (data.engineInfo) updateEnginePill(data.engineInfo);
     showWarning(data.llmWarning || '');
     if (!preserveInitial) {
@@ -1035,8 +1159,16 @@ async function evaluateGate(scrollToActive = false) {
     }
     const waiverNote = (report.unverifiedWaivers || 0) > 0 ? ' | Unverified waivers: ' + report.unverifiedWaivers : '';
     gateDetail.textContent = 'Tells: ' + report.tellsRemaining + ' | Bloat: ' + report.bloatRemaining + ' | Unsupported: ' + report.counts.unsupported + waiverNote + ' | Specifics: ' + (report.groundedSpecifics.passed ? 'PASS' : report.groundedSpecifics.detail);
+    if (claimProgress) {
+      const totalClaims = currentAnalysis.claims.length;
+      const resolvedCount = Math.max(0, totalClaims - report.counts.unsupported);
+      claimProgress.textContent = totalClaims > 0 ? resolvedCount + ' of ' + totalClaims + ' claims resolved' : '';
+    }
     copyMdBtn.disabled = !report.passed;
     copyWordBtn.disabled = !report.passed;
+    const lockTitle = report.passed ? '' : 'Resolve remaining tells, bloat, or claims to unlock export';
+    copyMdBtn.title = lockTitle;
+    copyWordBtn.title = lockTitle;
 
     if (report.claimStatuses) {
       for (const [cid, st] of Object.entries(report.claimStatuses)) {
@@ -1098,11 +1230,37 @@ function syncSettingsVisibility() {
   }
 }
 
+function getModalFocusable() {
+  const modal = document.getElementById('settingsModal');
+  if (!modal) return [];
+  return [...modal.querySelectorAll('button, select, input, a[href]')].filter((el) => {
+    if (el.disabled) return false;
+    return el.offsetParent !== null;
+  });
+}
+
+function trapModalFocus(e) {
+  if (e.key !== 'Tab' || settingsBackdrop.hidden) return;
+  const focusable = getModalFocusable();
+  if (focusable.length === 0) return;
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  if (e.shiftKey && document.activeElement === first) {
+    e.preventDefault();
+    last.focus();
+  } else if (!e.shiftKey && document.activeElement === last) {
+    e.preventDefault();
+    first.focus();
+  }
+}
+
 async function openSettings() {
+  lastFocusedBeforeModal = document.activeElement;
   if (IS_STATIC_MODE) {
     if (localSettingsForm) localSettingsForm.hidden = true;
     if (staticSettingsNotice) staticSettingsNotice.hidden = false;
     settingsBackdrop.hidden = false;
+    closeSettingsBtn.focus();
     return;
   }
   if (localSettingsForm) localSettingsForm.hidden = false;
@@ -1122,10 +1280,16 @@ async function openSettings() {
     settingsMsg.textContent = err instanceof Error ? err.message : 'Failed to load settings.';
   }
   settingsBackdrop.hidden = false;
+  closeSettingsBtn.focus();
 }
 
 function closeSettings() {
   settingsBackdrop.hidden = true;
+  const target = lastFocusedBeforeModal && typeof lastFocusedBeforeModal.focus === 'function'
+    ? lastFocusedBeforeModal
+    : engineBtn;
+  lastFocusedBeforeModal = null;
+  target.focus();
 }
 
 engineBtn.addEventListener('click', openSettings);
@@ -1135,6 +1299,7 @@ settingsBackdrop.addEventListener('click', (e) => {
 });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !settingsBackdrop.hidden) closeSettings();
+  trapModalFocus(e);
 });
 settingProvider.addEventListener('change', syncSettingsVisibility);
 
@@ -1185,6 +1350,7 @@ saveSettingsBtn.addEventListener('click', async () => {
 
 // Boot
 initTheme();
+renderEmptyState();
 restoreSavedDraft();
 if (IS_STATIC_MODE) {
   updateEnginePill({ isLocal: true, privacyLabel: '100% Local (In-Browser)' });
