@@ -38,38 +38,213 @@ export function offsetToLineCol(lineStarts: number[], offset: number): { line: n
   };
 }
 
+function maskRange(chars: string[], start: number, end: number): void {
+  const safeEnd = Math.min(chars.length, end);
+  for (let i = Math.max(0, start); i < safeEnd; i += 1) {
+    if (chars[i] !== '\n') chars[i] = ' ';
+  }
+}
+
+function getLineRanges(text: string): Array<{ start: number; end: number }> {
+  const ranges: Array<{ start: number; end: number }> = [];
+  let start = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] === '\n') {
+      ranges.push({ start, end: i });
+      start = i + 1;
+    }
+  }
+  ranges.push({ start, end: text.length });
+  return ranges;
+}
+
 /**
  * Masks non-prose Markdown regions with spaces while preserving character offsets and newlines.
- * Excludes YAML frontmatter, fenced code blocks, inline code, URLs, HTML comments, HTML tags, and blockquotes.
+ * Uses linear-time O(N) single-pass scanners to avoid ReDoS backtracking on untrusted inputs.
+ * Excludes YAML frontmatter (LF/CRLF), fenced code blocks (including indented blocks in lists),
+ * inline code, Markdown link destinations, bare URLs, HTML comments, HTML tags, and blockquotes.
  */
 export function maskNonProse(text: string): MaskedDocument {
-  let masked = text;
+  const len = text.length;
+  const chars = text.split('');
+  const lineRanges = getLineRanges(text);
 
-  // 1. YAML frontmatter at start of file
-  masked = masked.replace(/^---\n[\s\S]*?\n---\n?/, (m) => replaceWithSpacesPreserveNewlines(m));
+  // 1. YAML frontmatter at start of file (LF or CRLF)
+  let startLine = 0;
+  if (lineRanges.length >= 2) {
+    const first = text.slice(lineRanges[0].start, lineRanges[0].end);
+    if (first === '---' || first === '---\r') {
+      for (let i = 1; i < lineRanges.length; i += 1) {
+        const line = text.slice(lineRanges[i].start, lineRanges[i].end);
+        if (line === '---' || line === '---\r') {
+          const endOffset = lineRanges[i].end < len ? lineRanges[i].end + 1 : lineRanges[i].end;
+          maskRange(chars, 0, endOffset);
+          startLine = i + 1;
+          break;
+        }
+      }
+    }
+  }
 
-  // 2. HTML comments (such as hidden PR receipts)
-  masked = masked.replace(/<!--[\s\S]*?-->/g, (m) => replaceWithSpacesPreserveNewlines(m));
+  // 2. Fenced code blocks (``` or ~~~, including indented blocks inside lists)
+  let fenceChar = '';
+  let fenceLen = 0;
+  for (let i = startLine; i < lineRanges.length; i += 1) {
+    const { start, end } = lineRanges[i];
+    const line = text.slice(start, end);
+    if (fenceChar) {
+      maskRange(chars, start, end);
+      let pos = 0;
+      while (pos < line.length && (line[pos] === ' ' || line[pos] === '\t')) pos += 1;
+      let run = 0;
+      while (pos + run < line.length && line[pos + run] === fenceChar) run += 1;
+      if (run >= fenceLen) {
+        let tail = pos + run;
+        while (tail < line.length && (line[tail] === ' ' || line[tail] === '\t' || line[tail] === '\r')) {
+          tail += 1;
+        }
+        if (tail === line.length) {
+          fenceChar = '';
+          fenceLen = 0;
+        }
+      }
+      continue;
+    }
 
-  // 3. Fenced code blocks (``` or ~~~)
-  masked = masked.replace(/^(```|~~~)[^\n]*\n[\s\S]*?\n\1[ \t]*$/gm, (m) => replaceWithSpacesPreserveNewlines(m));
+    let pos = 0;
+    while (pos < line.length && (line[pos] === ' ' || line[pos] === '\t')) pos += 1;
+    const ch = line[pos];
+    if (ch === '`' || ch === '~') {
+      let run = 0;
+      while (pos + run < line.length && line[pos + run] === ch) run += 1;
+      if (run >= 3) {
+        // CommonMark: backtick info strings cannot contain backticks
+        if (ch === '`' && line.slice(pos + run).includes('`')) continue;
+        fenceChar = ch;
+        fenceLen = run;
+        maskRange(chars, start, end);
+      }
+    }
+  }
 
-  // 4. Inline code spans
-  masked = masked.replace(/`[^`\n]+`/g, (m) => replaceWithSpacesPreserveNewlines(m));
+  // 3. HTML comments (<!-- ... -->) in linear time
+  let commentPos = 0;
+  while (commentPos < len) {
+    const open = text.indexOf('<!--', commentPos);
+    if (open === -1) break;
+    if (chars[open] === ' ' && text[open] !== ' ') {
+      commentPos = open + 4;
+      continue;
+    }
+    const close = text.indexOf('-->', open + 4);
+    if (close === -1) break;
+    maskRange(chars, open, close + 3);
+    commentPos = close + 3;
+  }
 
-  // 5. Blockquotes (lines starting with >)
-  masked = masked.replace(/^[ \t]*>.*$/gm, (m) => replaceWithSpacesPreserveNewlines(m));
+  // 4. Blockquotes (lines whose unmasked text starts with optional whitespace + '>')
+  for (let i = startLine; i < lineRanges.length; i += 1) {
+    const { start, end } = lineRanges[i];
+    let pos = start;
+    while (pos < end && (chars[pos] === ' ' || chars[pos] === '\t')) pos += 1;
+    if (pos < end && chars[pos] === '>') {
+      maskRange(chars, start, end);
+    }
+  }
 
-  // 6. Bare URLs
-  masked = masked.replace(/https?:\/\/[^\s)>\]]+/g, (m) => replaceWithSpacesPreserveNewlines(m));
+  // 5. Inline code spans (single-line linear scan over unmasked backticks)
+  for (let i = startLine; i < lineRanges.length; i += 1) {
+    const { start, end } = lineRanges[i];
+    let pos = start;
+    while (pos < end) {
+      if (chars[pos] !== '`') {
+        pos += 1;
+        continue;
+      }
+      const close = chars.indexOf('`', pos + 1);
+      if (close === -1 || close >= end) break;
+      maskRange(chars, pos, close + 1);
+      pos = close + 1;
+    }
+  }
 
-  // 7. HTML tags (e.g. <img width="100%">, <picture>, <source>, <details>, <br>)
-  masked = masked.replace(/<\/?[A-Za-z][A-Za-z0-9-]*(?:\s+[^<>]*)?\/?>/g, (m) =>
-    replaceWithSpacesPreserveNewlines(m),
-  );
+  // 6. Markdown link destinations: [label](dest) -> mask dest only, preserve label
+  for (let i = startLine; i < lineRanges.length; i += 1) {
+    const { start, end } = lineRanges[i];
+    let pos = start;
+    while (pos + 1 < end) {
+      if (chars[pos] === ']' && chars[pos + 1] === '(') {
+        let depth = 1;
+        let scan = pos + 2;
+        while (scan < end && depth > 0) {
+          if (chars[scan] === '(') depth += 1;
+          else if (chars[scan] === ')') depth -= 1;
+          scan += 1;
+        }
+        if (depth === 0) {
+          maskRange(chars, pos + 2, scan - 1);
+          pos = scan;
+          continue;
+        }
+      }
+      pos += 1;
+    }
+  }
+
+  // 7. Bare URLs
+  let current = chars.join('');
+  current = current.replace(/https?:\/\/[^\s)>\]]+/g, (m) => replaceWithSpacesPreserveNewlines(m));
+  for (let i = 0; i < len; i += 1) {
+    chars[i] = current[i];
+  }
+
+  // 8. HTML tags (linear single-pass scanner, no backtracking)
+  let tagPos = 0;
+  while (tagPos < len) {
+    if (chars[tagPos] !== '<') {
+      tagPos += 1;
+      continue;
+    }
+    let scan = tagPos + 1;
+    if (scan < len && chars[scan] === '/') scan += 1;
+    const nameStart = scan;
+    if (scan < len && /[A-Za-z]/.test(chars[scan])) {
+      scan += 1;
+      while (scan < len && /[A-Za-z0-9-]/.test(chars[scan])) scan += 1;
+    }
+    if (scan === nameStart || scan >= len) {
+      tagPos += 1;
+      continue;
+    }
+    const nextCh = chars[scan];
+    if (nextCh !== '>' && nextCh !== '/' && nextCh !== ' ' && nextCh !== '\t' && nextCh !== '\n' && nextCh !== '\r') {
+      tagPos += 1;
+      continue;
+    }
+    let close = -1;
+    let cursor = scan;
+    while (cursor < len) {
+      const ch = chars[cursor];
+      if (ch === '>') {
+        close = cursor;
+        break;
+      }
+      if (ch === '<') {
+        break;
+      }
+      cursor += 1;
+    }
+    if (close !== -1) {
+      maskRange(chars, tagPos, close + 1);
+      tagPos = close + 1;
+    } else {
+      // Unclosed '<tag ...' with no '>' before next '<' or EOF: skip ahead safely
+      tagPos = cursor;
+    }
+  }
 
   return {
-    masked,
+    masked: chars.join(''),
     original: text,
     lineStarts: computeLineStarts(text),
   };

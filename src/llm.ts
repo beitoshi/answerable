@@ -1,5 +1,5 @@
 import type { LlmConfig, LlmProvider } from './types.ts';
-import { loadUserSettings } from './user-settings.ts';
+import { loadUserSettings, validateLocalOllamaUrl } from './user-settings.ts';
 
 export interface LlmCallResult<T> {
   data: T | null;
@@ -13,16 +13,16 @@ function envApiKeyForProvider(provider: LlmProvider): string | undefined {
   return undefined;
 }
 
+const VALID_PROVIDERS = new Set<LlmProvider>(['ollama', 'openai', 'anthropic', 'gemini', 'none']);
+
 export function resolveLlmConfig(override?: Partial<LlmConfig>): LlmConfig {
   const saved = loadUserSettings();
-  const envProvider = (process.env.ANSWERABLE_LLM || '').toLowerCase() as LlmProvider | '';
-  let provider: LlmProvider = override?.provider ?? (envProvider || saved.provider || 'none');
-
-  if (provider === 'none') {
-    if (process.env.OPENAI_API_KEY) provider = 'openai';
-    else if (process.env.ANTHROPIC_API_KEY) provider = 'anthropic';
-    else if (process.env.GEMINI_API_KEY) provider = 'gemini';
-  }
+  const rawEnvProvider = (process.env.ANSWERABLE_LLM || '').trim().toLowerCase();
+  const envProvider: LlmProvider | undefined = VALID_PROVIDERS.has(rawEnvProvider as LlmProvider)
+    ? (rawEnvProvider as LlmProvider)
+    : undefined;
+  // Never silently escalate 'none' to a cloud provider based on ambient env API keys.
+  const provider: LlmProvider = override?.provider ?? envProvider ?? saved.provider ?? 'none';
 
   // Strictly bind API key to the selected provider so unrelated env keys are never leaked.
   const envKey = envApiKeyForProvider(provider);
@@ -70,10 +70,15 @@ export async function completeJsonDetailed<T>(
 
   try {
     if (config.provider === 'ollama') {
-      const res = await fetch(`${config.baseUrl}/api/chat`, {
+      const urlCheck = validateLocalOllamaUrl(config.baseUrl ?? 'http://127.0.0.1:11434');
+      if (!urlCheck.valid) {
+        return { data: null, error: urlCheck.error ?? 'invalid Ollama URL' };
+      }
+      const res = await fetch(`${urlCheck.normalized}/api/chat`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         signal: controller.signal,
+        redirect: 'error',
         body: JSON.stringify({
           model: config.model ?? 'llama3.2',
           stream: false,
@@ -138,11 +143,17 @@ export async function completeJsonDetailed<T>(
     }
 
     if (config.provider === 'gemini') {
-      const model = config.model ?? 'gemini-2.5-flash';
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(config.apiKey!)}`;
+      const model = (config.model ?? 'gemini-2.5-flash').trim();
+      if (!/^[a-zA-Z0-9._-]+$/.test(model)) {
+        return { data: null, error: 'invalid Gemini model name' };
+      }
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
       const res = await fetch(url, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: {
+          'content-type': 'application/json',
+          'x-goog-api-key': config.apiKey!,
+        },
         signal: controller.signal,
         body: JSON.stringify({
           generationConfig: { responseMimeType: 'application/json' },

@@ -53,3 +53,40 @@ test('maskNonProse masks HTML tags while preserving offsets and surrounding pros
   assert.equal(pos.line, 5);
   assert.equal(pos.column, 1);
 });
+
+test('maskNonProse handles CRLF frontmatter, indented code fences, and relative link destinations', () => {
+  const input = [
+    '---',
+    'title: robust paradigm',
+    '---',
+    '1. Send this request:',
+    '   ```http',
+    '   POST /api/v1/utilize HTTP/1.1',
+    '   {"beacon": "active"}',
+    '   ```',
+    'See [fuzzing guide](../docs/robust-harness.md) for details.',
+  ].join('\r\n');
+
+  const doc = maskNonProse(input);
+  assert.equal(doc.masked.length, input.length);
+  assert.equal(doc.masked.includes('robust paradigm'), false);
+  assert.equal(doc.masked.includes('utilize'), false);
+  assert.equal(doc.masked.includes('beacon'), false);
+  assert.equal(doc.masked.includes('../docs/robust-harness.md'), false);
+  assert.equal(doc.masked.includes('fuzzing guide'), true);
+});
+
+test('maskNonProse runs in linear time on adversarial ReDoS inputs (<50ms)', () => {
+  const payloads = [
+    '<a' + ' '.repeat(50_000),
+    '<!-- '.repeat(10_000),
+    '```js\n'.repeat(5_000),
+  ];
+  for (const payload of payloads) {
+    const t0 = performance.now();
+    const doc = maskNonProse(payload);
+    const elapsed = performance.now() - t0;
+    assert.equal(doc.masked.length, payload.length);
+    assert.ok(elapsed < 50, `maskNonProse took ${elapsed.toFixed(1)}ms on adversarial input`);
+  }
+});

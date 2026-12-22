@@ -1,7 +1,7 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
-import type { LlmProvider } from './types.ts';
+import type { LlmConfig, LlmProvider } from './types.ts';
 
 export interface UserSettings {
   provider: LlmProvider;
@@ -20,6 +20,38 @@ export interface SanitizedUserSettings {
 }
 
 const DEFAULT_OLLAMA_URL = 'http://127.0.0.1:11434';
+
+export function validateLocalOllamaUrl(rawUrl: string): {
+  valid: boolean;
+  normalized?: string;
+  error?: string;
+} {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed) {
+    return { valid: false, error: 'Ollama base URL cannot be empty.' };
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { valid: false, error: 'Invalid Ollama base URL.' };
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return { valid: false, error: 'Ollama base URL must use http:// or https://.' };
+  }
+  if (parsed.username || parsed.password) {
+    return { valid: false, error: 'Ollama base URL must not contain credentials.' };
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (host !== '127.0.0.1' && host !== 'localhost' && host !== '::1' && host !== '[::1]') {
+    return {
+      valid: false,
+      error: 'Ollama base URL must target a loopback host (127.0.0.1, localhost, or [::1]).',
+    };
+  }
+  const normalized = trimmed.replace(/\/+$/, '');
+  return { valid: true, normalized };
+}
 
 export function getUserSettingsPath(customPath?: string): string {
   if (customPath) return customPath;
@@ -79,22 +111,35 @@ export function saveUserSettings(
       ? patch.provider
       : current.provider;
 
+  const rawBaseUrl =
+    typeof patch.baseUrl === 'string' && patch.baseUrl.trim()
+      ? patch.baseUrl.trim()
+      : current.baseUrl || DEFAULT_OLLAMA_URL;
+  const urlCheck = validateLocalOllamaUrl(rawBaseUrl);
+  if (!urlCheck.valid) {
+    throw new Error(urlCheck.error ?? 'Invalid Ollama base URL.');
+  }
+
   const next: UserSettings = {
     provider: nextProvider,
     model: typeof patch.model === 'string' ? patch.model.trim() : current.model,
-    baseUrl:
-      typeof patch.baseUrl === 'string' && patch.baseUrl.trim()
-        ? patch.baseUrl.trim()
-        : current.baseUrl || DEFAULT_OLLAMA_URL,
+    baseUrl: urlCheck.normalized!,
     // Preserve existing apiKey if omitted (undefined); clear only if explicitly set to ''
     apiKey: patch.apiKey !== undefined ? patch.apiKey.trim() : current.apiKey,
   };
 
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  const dir = dirname(path);
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
   writeFileSync(path, JSON.stringify(next, null, 2) + '\n', {
     encoding: 'utf8',
     mode: 0o600,
   });
+  try {
+    chmodSync(dir, 0o700);
+    chmodSync(path, 0o600);
+  } catch {
+    // Best-effort permission hardening on platforms without POSIX chmod
+  }
 
   return next;
 }
@@ -142,14 +187,33 @@ export function sanitizeSettingsForUi(settings: UserSettings): SanitizedUserSett
   };
 }
 
+export function sanitizeEffectiveEngineForUi(
+  config: LlmConfig,
+  saved: UserSettings,
+): SanitizedUserSettings {
+  return sanitizeSettingsForUi({
+    provider: config.provider,
+    model: config.model ?? '',
+    baseUrl: config.baseUrl ?? saved.baseUrl,
+    apiKey: config.apiKey ?? '',
+  });
+}
+
 export async function probeOllamaModels(
   baseUrl: string = DEFAULT_OLLAMA_URL,
 ): Promise<{ reachable: boolean; models: string[]; error?: string }> {
-  const cleanUrl = baseUrl.replace(/\/+$/, '');
+  const check = validateLocalOllamaUrl(baseUrl);
+  if (!check.valid) {
+    return { reachable: false, models: [], error: check.error };
+  }
+  const cleanUrl = check.normalized!;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 2000);
   try {
-    const res = await fetch(`${cleanUrl}/api/tags`, { signal: controller.signal });
+    const res = await fetch(`${cleanUrl}/api/tags`, {
+      signal: controller.signal,
+      redirect: 'error',
+    });
     if (!res.ok) {
       return { reachable: false, models: [], error: `HTTP ${res.status}` };
     }

@@ -119,6 +119,7 @@ export function applyStageAOffline(
       match: string;
       sentence?: string;
       suggestion?: string;
+      offset?: number;
     };
   } = {},
 ): { text: string; removedCount: number } {

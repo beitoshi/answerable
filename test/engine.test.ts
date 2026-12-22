@@ -7,9 +7,11 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import test from 'node:test';
 import { analyzeDraft, evaluateShipGate, formatGateReport } from '../src/engine.ts';
 import { completeJsonDetailed, resolveLlmConfig } from '../src/llm.ts';
+import { extractDeterministicClaims } from '../src/claims-core.ts';
 import { applyResolutionsToDraft, applyResolutionsWithMap } from '../src/patcher.ts';
 import { formatPrReceiptFooter, saveReceipt, verifyReceiptForText } from '../src/receipts.ts';
 import { handleUiRequest } from '../src/ui-server.ts';
+import { validateLocalOllamaUrl } from '../src/user-settings.ts';
 import { validateAnswer } from '../src/validator.ts';
 
 test('PR diff flow detects unattributed metrics and scope mismatch', async () => {
@@ -495,10 +497,39 @@ test('LLM config isolates API keys per provider and completeJsonDetailed reports
     const callRes = await completeJsonDetailed('sys', 'usr', { provider: 'gemini' });
     assert.equal(callRes.data, null);
     assert.ok(callRes.error?.includes('missing API key for gemini'));
+
+    // Ambient cloud env keys must NEVER silently override offline mode.
+    const defaultCfg = resolveLlmConfig();
+    assert.equal(defaultCfg.provider, 'none');
+    assert.equal(defaultCfg.apiKey, undefined);
+
+    const explicitNone = resolveLlmConfig({ provider: 'none' });
+    assert.equal(explicitNone.provider, 'none');
+    assert.equal(explicitNone.apiKey, undefined);
   } finally {
     if (prevOpenAi === undefined) delete process.env.OPENAI_API_KEY;
     else process.env.OPENAI_API_KEY = prevOpenAi;
     if (prevGemini === undefined) delete process.env.GEMINI_API_KEY;
     else process.env.GEMINI_API_KEY = prevGemini;
   }
+});
+
+test('validateLocalOllamaUrl enforces strict loopback hosts without credentials', () => {
+  assert.equal(validateLocalOllamaUrl('http://127.0.0.1:11434').valid, true);
+  assert.equal(validateLocalOllamaUrl('http://localhost:11434/').normalized, 'http://localhost:11434');
+  assert.equal(validateLocalOllamaUrl('http://[::1]:11434').valid, true);
+
+  assert.equal(validateLocalOllamaUrl('http://127.0.0.1@169.254.169.254').valid, false);
+  assert.equal(validateLocalOllamaUrl('http://localhost:80@169.254.169.254/latest/meta-data').valid, false);
+  assert.equal(validateLocalOllamaUrl('http://localhost.example.com').valid, false);
+  assert.equal(validateLocalOllamaUrl('https://remote-host.example.com').valid, false);
+  assert.equal(validateLocalOllamaUrl('file:///etc/passwd').valid, false);
+});
+
+test('extractDeterministicClaims resists ReDoS on 50KB slash chains (<50ms)', () => {
+  const payload = 'a/'.repeat(25_000);
+  const t0 = performance.now();
+  extractDeterministicClaims(payload, 'finding', undefined, 'gt');
+  const elapsed = performance.now() - t0;
+  assert.ok(elapsed < 50, `extractDeterministicClaims took ${elapsed.toFixed(1)}ms`);
 });

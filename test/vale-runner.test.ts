@@ -102,3 +102,76 @@ test('applySingleStageAFix strips trailing-comma formal transition and capitaliz
   assert.equal(res.removedCount, 1);
   assert.equal(res.text, 'An attacker could read records.');
 });
+
+test('applyQuickToneFixes preserves code blocks, indentation, URLs, inline code, and ignored lines', () => {
+  const sample = [
+    'See the [fuzzing guide](../docs/robust-harness.md) for a robust setup.',
+    'Visit https://example.com/robust for reference.',
+    '',
+    '```python',
+    'def robust_check():',
+    '    harness = load_harness()',
+    '    return harness.unpack()',
+    '```',
+    '',
+    '```http',
+    'POST /api/v1/utilize HTTP/1.1',
+    'X-Custom:    keep  spaces',
+    '{"beacon": "active"}',
+    '```',
+    '',
+    'Call `robust()` or `harness` directly.',
+    '<!-- answerable-ignore -->',
+    'This line intentionally mentions robust and harness.',
+    '<!-- answerable-ignore -->',
+    'SQL injection is listed in the OWASP Top 10.',
+  ].join('\n');
+
+  const tells = runTellScan(sample);
+  const bloat = runBloatScan(sample);
+  assert.equal(bloat.length, 0, 'Expected bloat ignored by answerable-ignore');
+
+  const fixed = applyQuickToneFixes(sample, tells, bloat);
+  assert.ok(fixed.text.includes('../docs/robust-harness.md'));
+  assert.ok(fixed.text.includes('https://example.com/robust'));
+  assert.ok(fixed.text.includes('    harness = load_harness()'));
+  assert.ok(fixed.text.includes('    return harness.unpack()'));
+  assert.ok(fixed.text.includes('POST /api/v1/utilize HTTP/1.1'));
+  assert.ok(fixed.text.includes('X-Custom:    keep  spaces'));
+  assert.ok(fixed.text.includes('{"beacon": "active"}'));
+  assert.ok(fixed.text.includes('`robust()`'));
+  assert.ok(fixed.text.includes('This line intentionally mentions robust and harness.'));
+  assert.ok(fixed.text.includes('SQL injection is listed in the OWASP Top 10.'));
+  // Prose tell IS still fixed!
+  assert.ok(fixed.text.includes('for a reliable setup.'));
+});
+
+test('applyQuickToneFixes handles case-sensitive duplicates and version dots without truncation', () => {
+  const dup = 'Robust checks ensure safety. Our robust parser handles errors cleanly.';
+  const dupFixed = applyQuickToneFixes(dup, runTellScan(dup), []);
+  assert.equal(dupFixed.text, 'Reliable checks ensure safety. Our reliable parser handles errors cleanly.');
+
+  const versioned = 'OpenSSL v3.2 plays a crucial role in validating TLS certs on /api/v2/auth. Keep this sentence.';
+  const vFixed = applyQuickToneFixes(versioned, runTellScan(versioned), runBloatScan(versioned));
+  assert.equal(vFixed.text.includes('OpenSSL v3.'), false);
+  assert.ok(vFixed.text.includes('Keep this sentence.'));
+});
+
+test('applySingleStageAFix respects code blocks and word boundaries (delve vs delved)', () => {
+  const codeAbove = '```py\n# utilize this robust beacon\n```\nWe utilize this helper.';
+  const res1 = applySingleStageAFix(codeAbove, {
+    kind: 'tell',
+    match: 'utilize',
+    suggestion: 'use',
+  });
+  assert.ok(res1.text.includes('# utilize this robust beacon'));
+  assert.ok(res1.text.includes('We use this helper.'));
+
+  const subword = 'We delved into the trace. Now let us delve deeper.';
+  const res2 = applySingleStageAFix(subword, {
+    kind: 'tell',
+    match: 'delve',
+    suggestion: 'dig into',
+  });
+  assert.equal(res2.text, 'We delved into the trace. Now let us dig into deeper.');
+});
