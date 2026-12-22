@@ -196,8 +196,10 @@ test('ui-server enforces Host/Origin security checks, serves /web assets with CS
       assert.ok(res.body.includes('groundTruthInput'), 'Expected Ground Truth drawer input');
       assert.ok(res.body.includes('warningBanner'), 'Expected LLM warning banner');
       assert.ok(res.body.includes('aria-label="Raw AI output draft"'), 'Expected draft aria-label');
-      assert.ok(res.body.includes('aria-controls="cleanOutputWrap"'), 'Expected tab aria-controls');
-      assert.ok(res.body.includes('role="tabpanel"'), 'Expected tabpanel role');
+      assert.ok(res.body.includes('id="reviewDiffBtn"'), 'Expected Review Diff button');
+      assert.ok(res.body.includes('aria-controls="diffModal"'), 'Expected Review Diff dialog trigger');
+      assert.ok(res.body.includes('id="diffModal"'), 'Expected Review Changes modal');
+      assert.ok(res.body.includes('id="closeDiffBtn"'), 'Expected Close button in Review Changes modal');
       assert.ok(res.body.includes('clearUndoNotice'), 'Expected undo-clear banner');
       assert.ok(res.body.includes('staleScanNotice'), 'Expected stale-scan banner');
       assert.ok(res.body.includes('claimProgress'), 'Expected claim progress counter');
