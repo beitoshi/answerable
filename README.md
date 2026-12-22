@@ -111,6 +111,10 @@ Open [beitoshi.github.io/answerable](https://beitoshi.github.io/answerable/), lo
 ### Local Workbench (100% offline, Node.js >= 22.6)
 
 ```bash
+# Run via npx once published
+npx answerable ui
+
+# Or run directly from a local clone
 npm run ui
 ```
 
@@ -120,19 +124,20 @@ Open `http://127.0.0.1:4321` for the local workbench with optional local Ollama 
 
 ```bash
 # Cross-platform clipboard workflow (macOS, Linux, Windows): read -> Stage A/B -> write clean text back
-node bin/answerable.js paste --profile finding
+npx answerable paste --profile finding
 
 # Check a Markdown file locally (cross-check against a git diff, diff file, or raw PoC log)
-node bin/answerable.js check draft.md --profile pr --diff origin/main..HEAD
-node bin/answerable.js check draft.md --profile pr --diff-file pr.diff
-node bin/answerable.js check finding.md --profile finding --ground-truth poc.log
+npx answerable check draft.md --profile pr --diff origin/main..HEAD
+npx answerable check draft.md --profile pr --diff-file pr.diff
+npx answerable check finding.md --profile finding --ground-truth poc.log
 
 # Pipe from stdin and run strict CI gate with machine-readable JSON verdict
-gh pr view --json body -q .body | node bin/answerable.js check - --profile pr --ci --json
+gh pr view --json body -q .body | npx answerable check - --profile pr --ci --json
 
-# Run tests, 5-pillar benchmark scorecard, and rebuild the static GitHub Pages bundle
+# Contributor commands: run tests, benchmark scorecard, and build bundles
 npm test
 npm run benchmark
+npm run build:npm
 npm run build:pages
 ```
 
@@ -161,7 +166,7 @@ Copy or symlink `skills/answerable` into `~/.gemini/antigravity/skills/answerabl
 | --- | --- |
 | 1. Agent Skill | Shipped: [skills/answerable/SKILL.md](skills/answerable/SKILL.md) two-stage defend loop for coding agents |
 | 2. Core engine, CLI & web workbench | Shipped: 15 YAML rules, clarity checks, linear-time masking, offset-based patching, Ground Truth + CVSS 3.1 math, `--ci --json`, Word export with tables, Review Changes Myers diff modal, WCAG 2.2 AA workbench, and 5-pillar benchmark CI |
-| 3. Packaging & GitHub Action | Next: `npx answerable` npm package release, reusable PR-audit Action, and `commit-msg` hook |
+| 3. Packaging & GitHub Action | In progress: `v0.2.0` `npx answerable` npm packaging ready; reusable PR-audit Action and `commit-msg` hook next |
 | 4. Editor & doc integrations | Planned: VS Code inline LSP diagnostics and browser extension for Google Docs/Notion |
 
 ## License

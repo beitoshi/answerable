@@ -35,3 +35,6 @@ jobs:
 
       - name: Build static Pages bundle
         run: npm run build:pages
+
+      - name: Build npm distribution
+        run: npm run build:npm

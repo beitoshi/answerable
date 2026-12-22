@@ -1,7 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { stdin as input, stdout as output } from 'node:process';
 import { createInterface } from 'node:readline/promises';
+import { fileURLToPath } from 'node:url';
 import { analyzeDraft, evaluateShipGate, formatGateReport } from './engine.ts';
 import { applyResolutionsToDraft } from './patcher.ts';
 import { loadReceipt, RULE_VERSION, saveReceipt, verifyReceiptForText } from './receipts.ts';
@@ -11,6 +13,19 @@ import { validateAnswer } from './validator.ts';
 import { applyQuickToneFixes } from './vale-runner.ts';
 
 const VALID_PROFILES = new Set<Profile>(['pr', 'adr', 'doc', 'finding', 'memo', 'email', 'commit']);
+const THIS_DIR = dirname(fileURLToPath(import.meta.url));
+
+function readPackageVersion(): string {
+  try {
+    const raw = readFileSync(join(THIS_DIR, '..', 'package.json'), 'utf8');
+    const parsed = JSON.parse(raw) as { version?: unknown };
+    return typeof parsed.version === 'string' && parsed.version.trim()
+      ? parsed.version.trim()
+      : '0.2.0';
+  } catch {
+    return '0.2.0';
+  }
+}
 
 const HELP_TEXT = `Answerable | Writing coach that won't let you ship text you can't defend.
 
@@ -255,7 +270,7 @@ export async function main(argv: string[]): Promise<void> {
   }
 
   if (opts.command === '--version' || opts.command === '-v') {
-    console.log('answerable 0.1.0');
+    console.log(`answerable ${readPackageVersion()}`);
     return;
   }
 
