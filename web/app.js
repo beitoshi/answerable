@@ -1,4 +1,4 @@
-import { computeDiffBlocks, computeWordDiff } from './diff.js';
+import { computeDiffBlocks } from './diff.js';
 import { markdownToPlainText, markdownToWordHtml } from './word-export.js';
 
 const SAMPLE_FINDING = `**High Severity (CVSS 8.6): Insecure Direct Object Reference (IDOR) Vulnerability**
@@ -131,7 +131,6 @@ const editorBackdrop = document.getElementById('editorBackdrop');
 const finalOutput = document.getElementById('finalOutput');
 const finalBackdrop = document.getElementById('finalBackdrop');
 const diffOutputWrap = document.getElementById('diffOutputWrap');
-const cleanOutputWrap = document.getElementById('cleanOutputWrap');
 const finalStats = document.getElementById('finalStats');
 const profileSelect = document.getElementById('profile');
 const modeSelect = document.getElementById('mode');
@@ -159,8 +158,14 @@ const analyzeBtn = document.getElementById('analyzeBtn');
 const clearBtn = document.getElementById('clearBtn');
 const copyMdBtn = document.getElementById('copyMdBtn');
 const copyWordBtn = document.getElementById('copyWordBtn');
-const tabClean = document.getElementById('tabClean');
-const tabDiff = document.getElementById('tabDiff');
+const reviewDiffBtn = document.getElementById('reviewDiffBtn');
+const diffBackdrop = document.getElementById('diffBackdrop');
+const diffModal = document.getElementById('diffModal');
+const diffModalStats = document.getElementById('diffModalStats');
+const closeDiffBtn = document.getElementById('closeDiffBtn');
+const diffGateStatus = document.getElementById('diffGateStatus');
+const diffCopyMdBtn = document.getElementById('diffCopyMdBtn');
+const diffCopyWordBtn = document.getElementById('diffCopyWordBtn');
 
 // Settings modal elements
 const settingsBackdrop = document.getElementById('settingsBackdrop');
@@ -189,7 +194,6 @@ let initialCounts = { tells: 0, bloat: 0 };
 let activeHighlightText = '';
 let activeClaimId = '';
 let hasManualFinalEdit = false;
-let activeOutputTab = 'clean';
 let diffViewMode = 'auto';
 let expandedDiffBlocks = new Set();
 let lastDiffSignature = '';
@@ -368,6 +372,18 @@ function resetDraftState() {
   copyWordBtn.disabled = true;
   copyMdBtn.title = 'Scan a draft and resolve flagged items to unlock export';
   copyWordBtn.title = 'Scan a draft and resolve flagged items to unlock export';
+  if (diffCopyMdBtn) {
+    diffCopyMdBtn.disabled = true;
+    diffCopyMdBtn.title = copyMdBtn.title;
+  }
+  if (diffCopyWordBtn) {
+    diffCopyWordBtn.disabled = true;
+    diffCopyWordBtn.title = copyWordBtn.title;
+  }
+  if (diffGateStatus) diffGateStatus.textContent = 'Not scanned';
+  if (diffModalStats) diffModalStats.textContent = '';
+  if (diffBackdrop && !diffBackdrop.hidden) diffBackdrop.hidden = true;
+  updateReviewDiffButton();
   renderClarityBar(null);
   if (!analyzeBtn.disabled) analyzeBtn.textContent = 'Scan Tells, Bloat & Claims';
   renderBackdrop(false);
@@ -588,8 +604,25 @@ function renderFinalBackdrop(scrollToActive = false) {
   applyHighlightRanges(finalOutput, finalBackdrop, finalOutput.value, passiveItems, activeItem, scrollToActive, syncFinalScroll);
 }
 
+function updateReviewDiffButton() {
+  if (!reviewDiffBtn) return;
+  const base = originalSnapshot || draftInput.value;
+  const updated = finalOutput.value;
+  if ((!base && !updated) || base === updated) {
+    reviewDiffBtn.disabled = true;
+    reviewDiffBtn.textContent = 'Review Diff';
+    reviewDiffBtn.title = 'Apply a quick fix or edit a claim to review changes';
+    return;
+  }
+  const { stats } = computeDiffBlocks(base, updated);
+  reviewDiffBtn.disabled = false;
+  reviewDiffBtn.textContent = 'Review Diff (' + stats.changedBlocks + ')';
+  reviewDiffBtn.title = 'Review word-level changes in a larger view';
+}
+
 function renderDiffView() {
   diffOutputWrap.textContent = '';
+  if (diffModalStats) diffModalStats.textContent = finalStats.textContent || '';
   const base = originalSnapshot || draftInput.value;
   const updated = finalOutput.value;
 
@@ -722,6 +755,8 @@ function updateFinalStats() {
   const finalWords = countWords(finalOutput.value);
   if (!origWords) {
     finalStats.textContent = '';
+    if (diffModalStats) diffModalStats.textContent = '';
+    updateReviewDiffButton();
     return;
   }
   const delta = finalWords - origWords;
@@ -731,6 +766,8 @@ function updateFinalStats() {
   const finalSec = finalWords > 0 ? Math.max(5, Math.round((finalWords / 220) * 60)) : 0;
   const readNote = origSec !== finalSec ? ' | ' + formatReadingTime(origSec) + ' -> ' + formatReadingTime(finalSec) + ' read' : '';
   finalStats.textContent = origWords + ' -> ' + finalWords + ' words' + suffix + readNote;
+  if (diffModalStats) diffModalStats.textContent = finalStats.textContent;
+  updateReviewDiffButton();
 }
 
 function setActiveHighlight(text, scrollToActive = false, claimId = '') {
@@ -775,7 +812,7 @@ finalOutput.addEventListener('input', () => {
   manualEditNotice.hidden = false;
   updateFinalStats();
   renderFinalBackdrop(false);
-  if (activeOutputTab === 'diff') renderDiffView();
+  if (diffBackdrop && !diffBackdrop.hidden) renderDiffView();
 });
 finalOutput.addEventListener('scroll', syncFinalScroll);
 if (typeof ResizeObserver !== 'undefined') {
@@ -847,37 +884,26 @@ resetFinalBtn.addEventListener('click', () => {
   evaluateGate(false);
 });
 
-function activateOutputTab(tab, moveFocus = false) {
-  activeOutputTab = tab;
-  const isClean = tab === 'clean';
-  tabClean.classList.toggle('active', isClean);
-  tabClean.setAttribute('aria-selected', isClean ? 'true' : 'false');
-  tabDiff.classList.toggle('active', !isClean);
-  tabDiff.setAttribute('aria-selected', isClean ? 'false' : 'true');
-  cleanOutputWrap.hidden = !isClean;
-  diffOutputWrap.hidden = isClean;
-  if (isClean) {
-    syncFinalScroll();
-    if (moveFocus) tabClean.focus();
-  } else {
-    renderDiffView();
-    if (moveFocus) tabDiff.focus();
-  }
+function openDiffModal() {
+  lastFocusedBeforeModal = document.activeElement;
+  renderDiffView();
+  diffBackdrop.hidden = false;
+  closeDiffBtn.focus();
 }
 
-tabClean.addEventListener('click', () => activateOutputTab('clean', false));
-tabDiff.addEventListener('click', () => activateOutputTab('diff', false));
-tabClean.addEventListener('keydown', (e) => {
-  if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
-    e.preventDefault();
-    activateOutputTab('diff', true);
-  }
-});
-tabDiff.addEventListener('keydown', (e) => {
-  if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
-    e.preventDefault();
-    activateOutputTab('clean', true);
-  }
+function closeDiffModal() {
+  diffBackdrop.hidden = true;
+  const target = lastFocusedBeforeModal && typeof lastFocusedBeforeModal.focus === 'function'
+    ? lastFocusedBeforeModal
+    : reviewDiffBtn;
+  lastFocusedBeforeModal = null;
+  target.focus();
+}
+
+reviewDiffBtn.addEventListener('click', openDiffModal);
+closeDiffBtn.addEventListener('click', closeDiffModal);
+diffBackdrop.addEventListener('click', (e) => {
+  if (e.target === diffBackdrop) closeDiffModal();
 });
 
 async function runAnalyze(preserveInitial = false) {
@@ -917,7 +943,7 @@ async function runAnalyze(preserveInitial = false) {
     renderResults();
     renderBackdrop(false);
     renderFinalBackdrop(false);
-    if (activeOutputTab === 'diff') renderDiffView();
+    if (diffBackdrop && !diffBackdrop.hidden) renderDiffView();
   } catch (err) {
     showError(err instanceof Error ? err.message : 'Scan failed.');
   } finally {
@@ -1386,7 +1412,7 @@ async function evaluateGate(scrollToActive = false) {
       finalOutput.value = report.patchedText;
       updateFinalStats();
       renderFinalBackdrop(scrollToActive);
-      if (activeOutputTab === 'diff') renderDiffView();
+      if (diffBackdrop && !diffBackdrop.hidden) renderDiffView();
     }
     if (report.gateStatus === 'pass_defended') {
       gateBadge.className = 'pill pass';
@@ -1415,6 +1441,17 @@ async function evaluateGate(scrollToActive = false) {
     const lockTitle = report.passed ? '' : 'Resolve remaining tells, bloat, or claims to unlock export';
     copyMdBtn.title = lockTitle;
     copyWordBtn.title = lockTitle;
+    if (diffCopyMdBtn) {
+      diffCopyMdBtn.disabled = !report.passed;
+      diffCopyMdBtn.title = lockTitle;
+    }
+    if (diffCopyWordBtn) {
+      diffCopyWordBtn.disabled = !report.passed;
+      diffCopyWordBtn.title = lockTitle;
+    }
+    if (diffGateStatus) {
+      diffGateStatus.textContent = gateBadge.textContent;
+    }
 
     if (report.claimStatuses) {
       for (const [cid, st] of Object.entries(report.claimStatuses)) {
@@ -1434,13 +1471,13 @@ async function evaluateGate(scrollToActive = false) {
   }
 }
 
-copyMdBtn.addEventListener('click', async () => {
+async function copyMarkdownWithFeedback(btn) {
   await navigator.clipboard.writeText(finalOutput.value);
-  copyMdBtn.textContent = 'Copied Markdown!';
-  setTimeout(() => { copyMdBtn.textContent = 'Copy Markdown'; }, 1500);
-});
+  btn.textContent = 'Copied Markdown!';
+  setTimeout(() => { btn.textContent = 'Copy Markdown'; }, 1500);
+}
 
-copyWordBtn.addEventListener('click', async () => {
+async function copyWordWithFeedback(btn) {
   const outputText = finalOutput.value;
   const plain = markdownToPlainText(outputText);
   const html = markdownToWordHtml(outputText);
@@ -1454,9 +1491,14 @@ copyWordBtn.addEventListener('click', async () => {
   } else {
     await navigator.clipboard.writeText(plain);
   }
-  copyWordBtn.textContent = 'Copied for Word!';
-  setTimeout(() => { copyWordBtn.textContent = 'Copy for Word'; }, 1500);
-});
+  btn.textContent = 'Copied for Word!';
+  setTimeout(() => { btn.textContent = 'Copy for Word'; }, 1500);
+}
+
+copyMdBtn.addEventListener('click', () => copyMarkdownWithFeedback(copyMdBtn));
+copyWordBtn.addEventListener('click', () => copyWordWithFeedback(copyWordBtn));
+if (diffCopyMdBtn) diffCopyMdBtn.addEventListener('click', () => copyMarkdownWithFeedback(diffCopyMdBtn));
+if (diffCopyWordBtn) diffCopyWordBtn.addEventListener('click', () => copyWordWithFeedback(diffCopyWordBtn));
 
 // Settings drawer logic
 function syncSettingsVisibility() {
@@ -1476,18 +1518,21 @@ function syncSettingsVisibility() {
   }
 }
 
-function getModalFocusable() {
-  const modal = document.getElementById('settingsModal');
-  if (!modal) return [];
-  return [...modal.querySelectorAll('button, select, input, a[href]')].filter((el) => {
+function getModalFocusable(modalEl) {
+  if (!modalEl) return [];
+  return [...modalEl.querySelectorAll('button, select, input, a[href]')].filter((el) => {
     if (el.disabled) return false;
     return el.offsetParent !== null;
   });
 }
 
 function trapModalFocus(e) {
-  if (e.key !== 'Tab' || settingsBackdrop.hidden) return;
-  const focusable = getModalFocusable();
+  if (e.key !== 'Tab') return;
+  const activeModal = diffBackdrop && !diffBackdrop.hidden
+    ? diffModal
+    : (!settingsBackdrop.hidden ? document.getElementById('settingsModal') : null);
+  if (!activeModal) return;
+  const focusable = getModalFocusable(activeModal);
   if (focusable.length === 0) return;
   const first = focusable[0];
   const last = focusable[focusable.length - 1];
@@ -1544,7 +1589,10 @@ settingsBackdrop.addEventListener('click', (e) => {
   if (e.target === settingsBackdrop) closeSettings();
 });
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && !settingsBackdrop.hidden) closeSettings();
+  if (e.key === 'Escape') {
+    if (diffBackdrop && !diffBackdrop.hidden) closeDiffModal();
+    else if (!settingsBackdrop.hidden) closeSettings();
+  }
   trapModalFocus(e);
 });
 settingProvider.addEventListener('change', syncSettingsVisibility);

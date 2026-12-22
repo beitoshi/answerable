@@ -458,10 +458,6 @@ textarea {
   margin-top: 4px;
 }
 
-.tab-group { display: flex; gap: 4px; background: var(--surface-alt); padding: 3px; border-radius: 999px; border: 1px solid var(--border); }
-.tab-btn { border: none; background: transparent; padding: 4px 12px; font-size: 12px; border-radius: 999px; }
-.tab-btn.active { background: var(--surface); color: var(--cobalt); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08); }
-
 .diff-view {
   min-height: 190px;
   max-height: 360px;
@@ -475,6 +471,11 @@ textarea {
   line-height: 1.55;
   white-space: pre-wrap;
   overflow-wrap: break-word;
+}
+.diff-view-modal {
+  flex: 1;
+  min-height: 240px;
+  max-height: none;
 }
 .diff-toolbar {
   position: sticky;
@@ -601,6 +602,10 @@ input[type="text"], input[type="password"] {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+.modal-wide {
+  max-width: 900px;
+  max-height: 85vh;
 }
 .settings-group { display: flex; flex-direction: column; gap: 6px; }
 .field-label { font-size: 12px; font-weight: 600; color: var(--text); }
