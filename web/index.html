@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="referrer" content="no-referrer">
   <title>Answerable | Local Workbench</title>
   <link rel="icon" type="image/svg+xml" href="./assets/icon.svg?v=2">
   <link rel="stylesheet" href="./web/styles.css">
@@ -10,7 +11,7 @@
 <body>
   <header>
     <div class="brand">
-      <img src="./assets/icon.svg?v=2" alt="Answerable">
+      <img src="./assets/icon.svg?v=2" alt="">
       <div>
         <h1>Answerable</h1>
         <span>Paste-to-Report Workbench</span>
@@ -38,7 +39,7 @@
         <option value="pr">PR Description (Rate Limit)</option>
       </select>
       <button id="engineBtn" type="button" class="engine-pill local" aria-haspopup="dialog" aria-controls="settingsModal">100% Local (Offline)</button>
-      <button id="themeBtn" type="button" aria-label="Toggle color theme">Dark Mode</button>
+      <button id="themeBtn" type="button">Dark Mode</button>
     </div>
   </header>
 
@@ -94,7 +95,7 @@
           </div>
           <button id="reviewDiffBtn" type="button" aria-haspopup="dialog" aria-controls="diffModal" disabled title="Apply a quick fix or edit a claim to review changes">Review Diff</button>
         </div>
-        <div id="manualEditNotice" class="manual-notice" hidden>
+        <div id="manualEditNotice" class="manual-notice" role="status" aria-live="polite" hidden>
           <span>Manual edits preserved in Final Output.</span>
           <button id="resetFinalBtn" type="button" class="link-btn">Reset to auto-patched</button>
         </div>
@@ -138,7 +139,7 @@
             <input id="settingBaseUrl" type="text" placeholder="http://127.0.0.1:11434">
             <button id="detectOllamaBtn" type="button">Detect Models</button>
           </div>
-          <div id="ollamaStatus" class="meta"></div>
+          <div id="ollamaStatus" class="meta" role="status" aria-live="polite"></div>
         </div>
 
         <div id="modelFields" class="settings-group" hidden>
@@ -148,14 +149,17 @@
 
         <div id="apiKeyFields" class="settings-group" hidden>
           <label class="field-label" for="settingApiKey">API Key</label>
-          <input id="settingApiKey" type="password" placeholder="Leave blank to keep existing saved key">
-          <div id="apiKeyStatus" class="meta"></div>
+          <div class="inline-row">
+            <input id="settingApiKey" type="password" placeholder="Leave blank to keep existing saved key">
+            <button id="clearApiKeyBtn" type="button">Clear Key</button>
+          </div>
+          <div id="apiKeyStatus" class="meta" role="status" aria-live="polite"></div>
         </div>
 
         <div class="privacy-callout" id="privacyCallout"></div>
 
         <div class="action-row">
-          <span id="settingsMsg" class="meta"></span>
+          <span id="settingsMsg" class="meta" role="status" aria-live="polite"></span>
           <button id="saveSettingsBtn" class="primary" type="button">Save Settings</button>
         </div>
       </div>
@@ -176,13 +180,14 @@
       <div class="panel-header">
         <div class="section-title-group">
           <h2 id="diffModalTitle" class="panel-title">Review Changes</h2>
-          <span id="diffModalStats" class="meta"></span>
+          <span id="diffModalStats" class="meta" role="status" aria-live="polite"></span>
         </div>
         <button id="closeDiffBtn" type="button" aria-label="Close review changes dialog">Close (Esc)</button>
       </div>
-      <div id="diffOutputWrap" class="diff-view diff-view-modal"></div>
+      <div id="diffOutputWrap" class="diff-view diff-view-modal" tabindex="0" aria-label="Diff changes"></div>
+      <div id="diffErrorMsg" class="error-banner" role="alert" hidden></div>
       <div class="gate-bar">
-        <span id="diffGateStatus" class="meta"></span>
+        <span id="diffGateStatus" class="pill fail" role="status" aria-live="polite">Not scanned</span>
         <div class="btn-group">
           <button id="diffCopyMdBtn" type="button" disabled>Copy Markdown</button>
           <button id="diffCopyWordBtn" class="emerald" type="button" disabled>Copy for Word</button>

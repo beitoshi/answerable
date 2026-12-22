@@ -19,12 +19,17 @@ let bundlePromise = null;
 function loadRulesBundle() {
   if (!bundlePromise) {
     const bundleUrl = new URL('./rules-bundle.json', import.meta.url);
-    bundlePromise = fetch(bundleUrl).then((res) => {
-      if (!res.ok) {
-        throw new Error('Failed to load bundled rules (HTTP ' + res.status + ')');
-      }
-      return res.json();
-    });
+    bundlePromise = fetch(bundleUrl)
+      .then((res) => {
+        if (!res.ok) {
+          throw new Error('Failed to load bundled rules (HTTP ' + res.status + ')');
+        }
+        return res.json();
+      })
+      .catch((err) => {
+        bundlePromise = null;
+        throw err;
+      });
   }
   return bundlePromise;
 }

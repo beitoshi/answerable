@@ -161,8 +161,12 @@ const diffModal = document.getElementById('diffModal');
 const diffModalStats = document.getElementById('diffModalStats');
 const closeDiffBtn = document.getElementById('closeDiffBtn');
 const diffGateStatus = document.getElementById('diffGateStatus');
+const diffErrorMsg = document.getElementById('diffErrorMsg');
 const diffCopyMdBtn = document.getElementById('diffCopyMdBtn');
 const diffCopyWordBtn = document.getElementById('diffCopyWordBtn');
+const clearApiKeyBtn = document.getElementById('clearApiKeyBtn');
+const headerEl = document.querySelector('header');
+const mainEl = document.querySelector('main');
 
 // Settings modal elements
 const settingsBackdrop = document.getElementById('settingsBackdrop');
@@ -278,12 +282,33 @@ function currentScanKey() {
   return profileSelect.value + '\0' + modeSelect.value + '\0' + draftInput.value + '\0' + gt;
 }
 
+function setBackgroundInert(isOpen) {
+  if (headerEl) headerEl.inert = isOpen;
+  if (mainEl) mainEl.inert = isOpen;
+  document.body.style.overflow = isOpen ? 'hidden' : '';
+}
+
 function updateStaleNotice() {
   if (!staleScanNotice) return;
   const isStale = Boolean(currentAnalysis && lastScannedKey && currentScanKey() !== lastScannedKey);
   staleScanNotice.hidden = !isStale;
   if (!analyzeBtn.disabled) {
     analyzeBtn.textContent = isStale ? 'Re-scan Draft' : 'Scan Tells, Bloat & Claims';
+  }
+  if (isStale) {
+    gateBadge.className = 'pill amber';
+    gateBadge.textContent = 'Out of date: re-scan';
+    if (diffGateStatus) {
+      diffGateStatus.className = 'pill amber';
+      diffGateStatus.textContent = 'Out of date: re-scan';
+    }
+    const staleTitle = 'Draft or ground truth changed. Re-scan before exporting.';
+    copyMdBtn.disabled = true;
+    copyWordBtn.disabled = true;
+    copyMdBtn.title = staleTitle;
+    copyWordBtn.title = staleTitle;
+    if (diffCopyMdBtn) { diffCopyMdBtn.disabled = true; diffCopyMdBtn.title = staleTitle; }
+    if (diffCopyWordBtn) { diffCopyWordBtn.disabled = true; diffCopyWordBtn.title = staleTitle; }
   }
 }
 
@@ -377,9 +402,16 @@ function resetDraftState() {
     diffCopyWordBtn.disabled = true;
     diffCopyWordBtn.title = copyWordBtn.title;
   }
-  if (diffGateStatus) diffGateStatus.textContent = 'Not scanned';
+  if (diffGateStatus) {
+    diffGateStatus.className = 'pill fail';
+    diffGateStatus.textContent = 'Not scanned';
+  }
+  if (diffErrorMsg) { diffErrorMsg.hidden = true; diffErrorMsg.textContent = ''; }
   if (diffModalStats) diffModalStats.textContent = '';
-  if (diffBackdrop && !diffBackdrop.hidden) diffBackdrop.hidden = true;
+  if (diffBackdrop && !diffBackdrop.hidden) {
+    diffBackdrop.hidden = true;
+    setBackgroundInert(false);
+  }
   updateReviewDiffButton();
   renderClarityBar(null);
   if (!analyzeBtn.disabled) analyzeBtn.textContent = 'Scan Tells, Bloat & Claims';
@@ -685,6 +717,7 @@ function renderDiffView() {
       diffViewMode = 'changes';
       expandedDiffBlocks.clear();
       renderDiffView();
+      diffOutputWrap.querySelector('.diff-mode-btn')?.focus();
     });
 
     const fullBtn = document.createElement('button');
@@ -695,6 +728,8 @@ function renderDiffView() {
     fullBtn.addEventListener('click', () => {
       diffViewMode = 'full';
       renderDiffView();
+      const buttons = diffOutputWrap.querySelectorAll('.diff-mode-btn');
+      if (buttons[1]) buttons[1].focus();
     });
 
     toggle.appendChild(changesBtn);
@@ -715,10 +750,14 @@ function renderDiffView() {
         if (part.type === 'same') {
           hunk.appendChild(document.createTextNode(part.text));
         } else {
-          const span = document.createElement('span');
-          span.className = part.type === 'del' ? 'diff-del' : 'diff-add';
-          span.textContent = part.text;
-          hunk.appendChild(span);
+          const el = document.createElement(part.type === 'del' ? 'del' : 'ins');
+          el.className = part.type === 'del' ? 'diff-del' : 'diff-add';
+          const cue = document.createElement('span');
+          cue.className = 'sr-only';
+          cue.textContent = part.type === 'del' ? 'removed: ' : 'added: ';
+          el.appendChild(cue);
+          el.appendChild(document.createTextNode(part.text));
+          hunk.appendChild(el);
         }
       }
       body.appendChild(hunk);
@@ -728,6 +767,8 @@ function renderDiffView() {
     if (resolvedMode === 'full' || expandedDiffBlocks.has(idx)) {
       const unchanged = document.createElement('div');
       unchanged.className = 'diff-unchanged';
+      unchanged.setAttribute('data-diff-block', String(idx));
+      unchanged.tabIndex = -1;
       unchanged.textContent = block.text;
       body.appendChild(unchanged);
     } else {
@@ -739,6 +780,7 @@ function renderDiffView() {
       expandBtn.addEventListener('click', () => {
         expandedDiffBlocks.add(idx);
         renderDiffView();
+        diffOutputWrap.querySelector('[data-diff-block="' + idx + '"]')?.focus();
       });
       body.appendChild(expandBtn);
     }
@@ -883,13 +925,16 @@ resetFinalBtn.addEventListener('click', () => {
 
 function openDiffModal() {
   lastFocusedBeforeModal = document.activeElement;
+  if (diffErrorMsg) { diffErrorMsg.hidden = true; diffErrorMsg.textContent = ''; }
   renderDiffView();
   diffBackdrop.hidden = false;
+  setBackgroundInert(true);
   closeDiffBtn.focus();
 }
 
 function closeDiffModal() {
   diffBackdrop.hidden = true;
+  setBackgroundInert(false);
   const target = lastFocusedBeforeModal && typeof lastFocusedBeforeModal.focus === 'function'
     ? lastFocusedBeforeModal
     : reviewDiffBtn;
@@ -990,12 +1035,13 @@ function renderResults() {
       fixAllBtn.textContent = 'Fix All';
       fixAllBtn.addEventListener('click', async () => {
         try {
-          stageAUndoStack.push(draftInput.value);
+          const prevDraft = draftInput.value;
           const data = await apiApplyStageA({
             text: draftInput.value,
             profile: profileSelect.value,
             dismissedStageA
           });
+          if (data.text !== prevDraft) stageAUndoStack.push(prevDraft);
           draftInput.value = data.text;
           hasManualFinalEdit = false;
           manualEditNotice.hidden = true;
@@ -1035,16 +1081,18 @@ function renderResults() {
         fixOne.addEventListener('click', async (e) => {
           e.stopPropagation();
           try {
-            stageAUndoStack.push(draftInput.value);
+            const prevDraft = draftInput.value;
             const data = await apiApplyStageA({
               text: draftInput.value,
               profile: profileSelect.value,
               onlyMatch
             });
+            if (data.text !== prevDraft) stageAUndoStack.push(prevDraft);
             draftInput.value = data.text;
             hasManualFinalEdit = false;
             manualEditNotice.hidden = true;
             updateWordCount();
+            saveDraftToStorage();
             await runAnalyze(true);
           } catch (err) {
             showError(err instanceof Error ? err.message : 'Failed to fix item.');
@@ -1084,6 +1132,12 @@ function renderResults() {
         );
       }
       card.appendChild(ul);
+      if (currentAnalysis.tells.length > 10) {
+        const moreNote = document.createElement('div');
+        moreNote.className = 'meta';
+        moreNote.textContent = 'Showing 10 of ' + currentAnalysis.tells.length + ' AI tells. Use Fix All or resolve items above to view the rest.';
+        card.appendChild(moreNote);
+      }
     }
 
     resultsArea.appendChild(card);
@@ -1093,7 +1147,7 @@ function renderResults() {
   const clarityIssues = currentAnalysis.clarity?.issues || [];
   if (clarityIssues.length > 0) {
     const cCard = document.createElement('div');
-    cCard.className = 'card amber';
+    cCard.className = 'card advisory';
     const cHeader = document.createElement('div');
     cHeader.className = 'panel-header';
     const cTitle = document.createElement('strong');
@@ -1234,6 +1288,7 @@ function renderResults() {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'chip' + (mode === m.key ? ' active' : '');
+      btn.setAttribute('aria-pressed', String(mode === m.key));
       btn.textContent = m.label;
       btn.addEventListener('click', () => {
         cardModes[claim.id] = m.key;
@@ -1273,13 +1328,17 @@ function renderResults() {
         card.appendChild(rwRow);
       }
 
-      const hintLabel = document.createElement('div');
+      const hintLabel = document.createElement('label');
       hintLabel.className = 'meta';
+      hintLabel.htmlFor = 'claim-edit-' + claim.id;
       hintLabel.textContent = 'Replaces sentence in final output:';
       card.appendChild(hintLabel);
 
-      const input = document.createElement('input');
-      input.type = 'text';
+      const input = document.createElement('textarea');
+      input.id = 'claim-edit-' + claim.id;
+      input.className = 'claim-edit-textarea';
+      input.rows = 3;
+      input.setAttribute('aria-describedby', 'claim-err-' + claim.id);
       input.value = cardEditText[claim.id];
       input.addEventListener('input', () => {
         const val = input.value;
@@ -1301,6 +1360,7 @@ function renderResults() {
         const chip = document.createElement('button');
         chip.type = 'button';
         chip.className = 'chip' + (cardKeepReason[claim.id] === att ? ' active' : '');
+        chip.setAttribute('aria-pressed', String(cardKeepReason[claim.id] === att));
         chip.textContent = att;
         chip.addEventListener('click', () => {
           cardKeepReason[claim.id] = att;
@@ -1312,13 +1372,16 @@ function renderResults() {
       }
       card.appendChild(attRow);
 
-      const hintLabel = document.createElement('div');
+      const hintLabel = document.createElement('label');
       hintLabel.className = 'meta';
+      hintLabel.htmlFor = 'claim-keep-' + claim.id;
       hintLabel.textContent = 'Optional note or source (audit check only, will not edit final output):';
       card.appendChild(hintLabel);
 
       const input = document.createElement('input');
+      input.id = 'claim-keep-' + claim.id;
       input.type = 'text';
+      input.setAttribute('aria-describedby', 'claim-err-' + claim.id);
       input.placeholder = 'Optional: e.g., Timed 3 runs on local Docker (~15 s)';
       input.value = cardKeepReason[claim.id];
       input.addEventListener('input', () => {
@@ -1336,7 +1399,9 @@ function renderResults() {
     }
 
     const errNote = document.createElement('div');
+    errNote.id = 'claim-err-' + claim.id;
     errNote.className = 'meta';
+    errNote.setAttribute('role', 'alert');
     errNote.setAttribute('data-reason-for', claim.id);
     errNote.textContent = (mode !== 'none' && st && !st.valid && st.reason) ? st.reason : '';
     card.appendChild(errNote);
@@ -1368,6 +1433,7 @@ function renderResults() {
       hasManualFinalEdit = false;
       manualEditNotice.hidden = true;
       updateWordCount();
+      saveDraftToStorage();
       await runAnalyze(true);
     });
     card.appendChild(specInput);
@@ -1447,6 +1513,7 @@ async function evaluateGate(scrollToActive = false) {
       diffCopyWordBtn.title = lockTitle;
     }
     if (diffGateStatus) {
+      diffGateStatus.className = gateBadge.className;
       diffGateStatus.textContent = gateBadge.textContent;
     }
 
@@ -1454,8 +1521,15 @@ async function evaluateGate(scrollToActive = false) {
       for (const [cid, st] of Object.entries(report.claimStatuses)) {
         const pill = resultsArea.querySelector('[data-status-for="' + cid + '"]');
         if (pill) {
-          pill.className = 'pill ' + (st.valid ? 'pass' : 'amber');
-          pill.textContent = st.valid ? 'Answered' : 'Needs answer';
+          const ans = answers[cid];
+          const isUnverifiedWaiver = st.valid && ans && ans.resolution === 'waived' && (ans.answer || '').trim().length < 4;
+          if (isUnverifiedWaiver) {
+            pill.className = 'pill amber';
+            pill.textContent = 'Waived (unverified)';
+          } else {
+            pill.className = 'pill ' + (st.valid ? 'pass' : 'amber');
+            pill.textContent = st.valid ? 'Answered' : 'Needs answer';
+          }
         }
         const reasonEl = resultsArea.querySelector('[data-reason-for="' + cid + '"]');
         if (reasonEl) {
@@ -1468,28 +1542,81 @@ async function evaluateGate(scrollToActive = false) {
   }
 }
 
+function showCopyError(msg) {
+  showError(msg);
+  if (diffBackdrop && !diffBackdrop.hidden && diffErrorMsg) {
+    diffErrorMsg.hidden = false;
+    diffErrorMsg.textContent = msg;
+  }
+}
+
+function legacyCopyPlainText(text) {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.setAttribute('readonly', '');
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  const ok = document.execCommand('copy');
+  document.body.removeChild(ta);
+  if (!ok) throw new Error('Copy command rejected');
+}
+
 async function copyMarkdownWithFeedback(btn) {
-  await navigator.clipboard.writeText(finalOutput.value);
-  btn.textContent = 'Copied Markdown!';
-  setTimeout(() => { btn.textContent = 'Copy Markdown'; }, 1500);
+  if (diffErrorMsg) { diffErrorMsg.hidden = true; diffErrorMsg.textContent = ''; }
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(finalOutput.value);
+    } else {
+      legacyCopyPlainText(finalOutput.value);
+    }
+    btn.textContent = 'Copied Markdown!';
+    setTimeout(() => { btn.textContent = 'Copy Markdown'; }, 1500);
+  } catch {
+    try {
+      legacyCopyPlainText(finalOutput.value);
+      btn.textContent = 'Copied Markdown!';
+      setTimeout(() => { btn.textContent = 'Copy Markdown'; }, 1500);
+    } catch {
+      showCopyError('Clipboard access denied. Select and copy manually from Final Output.');
+    }
+  }
 }
 
 async function copyWordWithFeedback(btn) {
+  if (diffErrorMsg) { diffErrorMsg.hidden = true; diffErrorMsg.textContent = ''; }
   const outputText = finalOutput.value;
   const plain = markdownToPlainText(outputText);
   const html = markdownToWordHtml(outputText);
-  if (typeof ClipboardItem !== 'undefined' && navigator.clipboard.write) {
-    await navigator.clipboard.write([
-      new ClipboardItem({
-        'text/html': new Blob([html], { type: 'text/html' }),
-        'text/plain': new Blob([plain], { type: 'text/plain' })
-      })
-    ]);
-  } else {
-    await navigator.clipboard.writeText(plain);
+  try {
+    if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+      await navigator.clipboard.write([
+        new ClipboardItem({
+          'text/html': new Blob([html], { type: 'text/html' }),
+          'text/plain': new Blob([plain], { type: 'text/plain' })
+        })
+      ]);
+    } else if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(plain);
+    } else {
+      legacyCopyPlainText(plain);
+    }
+    btn.textContent = 'Copied for Word!';
+    setTimeout(() => { btn.textContent = 'Copy for Word'; }, 1500);
+  } catch {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(plain);
+      } else {
+        legacyCopyPlainText(plain);
+      }
+      btn.textContent = 'Copied plain text';
+      setTimeout(() => { btn.textContent = 'Copy for Word'; }, 1500);
+    } catch {
+      showCopyError('Clipboard access denied. Select and copy manually from Final Output.');
+    }
   }
-  btn.textContent = 'Copied for Word!';
-  setTimeout(() => { btn.textContent = 'Copy for Word'; }, 1500);
 }
 
 copyMdBtn.addEventListener('click', () => copyMarkdownWithFeedback(copyMdBtn));
@@ -1517,7 +1644,7 @@ function syncSettingsVisibility() {
 
 function getModalFocusable(modalEl) {
   if (!modalEl) return [];
-  return [...modalEl.querySelectorAll('button, select, input, a[href]')].filter((el) => {
+  return [...modalEl.querySelectorAll('button, select, input, textarea, a[href], [tabindex="0"]')].filter((el) => {
     if (el.disabled) return false;
     return el.offsetParent !== null;
   });
@@ -1533,6 +1660,11 @@ function trapModalFocus(e) {
   if (focusable.length === 0) return;
   const first = focusable[0];
   const last = focusable[focusable.length - 1];
+  if (!activeModal.contains(document.activeElement)) {
+    e.preventDefault();
+    (e.shiftKey ? last : first).focus();
+    return;
+  }
   if (e.shiftKey && document.activeElement === first) {
     e.preventDefault();
     last.focus();
@@ -1548,6 +1680,7 @@ async function openSettings() {
     if (localSettingsForm) localSettingsForm.hidden = true;
     if (staticSettingsNotice) staticSettingsNotice.hidden = false;
     settingsBackdrop.hidden = false;
+    setBackgroundInert(true);
     closeSettingsBtn.focus();
     return;
   }
@@ -1568,11 +1701,13 @@ async function openSettings() {
     settingsMsg.textContent = err instanceof Error ? err.message : 'Failed to load settings.';
   }
   settingsBackdrop.hidden = false;
+  setBackgroundInert(true);
   closeSettingsBtn.focus();
 }
 
 function closeSettings() {
   settingsBackdrop.hidden = true;
+  setBackgroundInert(false);
   const target = lastFocusedBeforeModal && typeof lastFocusedBeforeModal.focus === 'function'
     ? lastFocusedBeforeModal
     : engineBtn;
@@ -1613,6 +1748,25 @@ detectOllamaBtn.addEventListener('click', async () => {
     ollamaStatus.textContent = err instanceof Error ? err.message : 'Detection failed.';
   }
 });
+
+if (clearApiKeyBtn) {
+  clearApiKeyBtn.addEventListener('click', async () => {
+    settingsMsg.textContent = 'Clearing key...';
+    try {
+      const saved = await fetchJson('/api/settings', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ apiKey: '' })
+      });
+      settingApiKey.value = '';
+      apiKeyStatus.textContent = saved.hasApiKey ? 'An API key is currently saved locally.' : 'No API key saved yet.';
+      updateEnginePill(saved);
+      settingsMsg.textContent = 'Saved key cleared.';
+    } catch (err) {
+      settingsMsg.textContent = err instanceof Error ? err.message : 'Failed to clear key.';
+    }
+  });
+}
 
 saveSettingsBtn.addEventListener('click', async () => {
   settingsMsg.textContent = 'Saving...';

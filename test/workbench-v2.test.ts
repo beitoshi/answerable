@@ -259,6 +259,9 @@ test('ui-server enforces Host/Origin security checks, serves /web assets with CS
       assert.ok(res.body.includes('aria-controls="diffModal"'), 'Expected Review Diff dialog trigger');
       assert.ok(res.body.includes('id="diffModal"'), 'Expected Review Changes modal');
       assert.ok(res.body.includes('id="closeDiffBtn"'), 'Expected Close button in Review Changes modal');
+      assert.ok(res.body.includes('id="clearApiKeyBtn"'), 'Expected Clear Key button in Settings');
+      assert.ok(res.body.includes('tabindex="0" aria-label="Diff changes"'), 'Expected focusable scrollable diff region');
+      assert.ok(res.body.includes('alt=""'), 'Expected decorative brand icon alt');
       assert.ok(res.body.includes('clearUndoNotice'), 'Expected undo-clear banner');
       assert.ok(res.body.includes('staleScanNotice'), 'Expected stale-scan banner');
       assert.ok(res.body.includes('claimProgress'), 'Expected claim progress counter');
@@ -266,6 +269,8 @@ test('ui-server enforces Host/Origin security checks, serves /web assets with CS
     if (asset === '/web/styles.css') {
       assert.ok(res.body.includes('--amber-text'), 'Expected WCAG amber text token');
       assert.ok(res.body.includes('--emerald-text'), 'Expected WCAG emerald text token');
+      assert.ok(res.body.includes('--cobalt-btn-bg'), 'Expected accessible dark-mode cobalt CTA token');
+      assert.ok(res.body.includes('color-scheme: dark'), 'Expected dark color-scheme');
       assert.ok(res.body.includes(':focus-within'), 'Expected editor focus-within ring');
       assert.ok(res.body.includes('prefers-reduced-motion'), 'Expected reduced motion support');
     }
@@ -280,6 +285,9 @@ test('ui-server enforces Host/Origin security checks, serves /web assets with CS
       assert.ok(res.body.includes('undoClearBtn'), 'Expected undo clear behavior');
       assert.ok(res.body.includes('updateStaleNotice'), 'Expected stale scan indicator');
       assert.ok(res.body.includes('trapModalFocus'), 'Expected modal focus trap');
+      assert.ok(res.body.includes('setBackgroundInert'), 'Expected modal background inert lock');
+      assert.ok(res.body.includes('legacyCopyPlainText'), 'Expected clipboard fallback helper');
+      assert.ok(res.body.includes('claim-edit-textarea'), 'Expected multiline claim edit textarea');
     }
   }
 
