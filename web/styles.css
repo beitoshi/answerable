@@ -1,14 +1,17 @@
 :root {
+  color-scheme: light;
   --bg: #F8F9FA;
   --surface: #FFFFFF;
   --surface-alt: #F1F3F4;
   --border: #DADCE0;
+  --control-border: #767B82;
   --text: #202124;
   --muted: #5F6368;
   --amber: #F59E0B;
   --amber-text: #92400E;
   --amber-bg: #FEF7E0;
   --cobalt: #2563EB;
+  --cobalt-btn-bg: #2563EB;
   --cobalt-text: #1D4ED8;
   --cobalt-bg: #E8F0FE;
   --emerald: #10B981;
@@ -21,16 +24,19 @@
 }
 
 [data-theme="dark"] {
+  color-scheme: dark;
   --bg: #1F1F1F;
   --surface: #28292A;
   --surface-alt: #303134;
   --border: #3C4043;
+  --control-border: #6B7280;
   --text: #E8EAED;
-  --muted: #9AA0A6;
+  --muted: #B0B6BC;
   --amber: #FBBF24;
   --amber-text: #FCD34D;
   --amber-bg: rgba(245, 158, 11, 0.16);
   --cobalt: #60A5FA;
+  --cobalt-btn-bg: #1D4ED8;
   --cobalt-text: #93C5FD;
   --cobalt-bg: rgba(37, 99, 235, 0.18);
   --emerald: #34D399;
@@ -40,6 +46,20 @@
   --danger-text: #FCA5A5;
   --danger-bg: rgba(217, 48, 37, 0.18);
   --shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+
+a { color: var(--cobalt-text); }
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 * { box-sizing: border-box; }
@@ -79,7 +99,7 @@ select, button {
   font-family: inherit;
   font-size: 13px;
   border-radius: 999px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--control-border);
   background: var(--surface);
   color: var(--text);
   padding: 6px 13px;
@@ -91,15 +111,15 @@ button:hover:not(:disabled), select:hover:not(:disabled) {
   border-color: var(--cobalt);
 }
 
-select:focus-visible, button:focus-visible, textarea:focus-visible, input:focus-visible {
+select:focus-visible, button:focus-visible, textarea:focus-visible, input:focus-visible, summary:focus-visible, a:focus-visible {
   outline: 2px solid var(--cobalt);
   outline-offset: 2px;
 }
 
 button.primary {
-  background: var(--cobalt);
+  background: var(--cobalt-btn-bg);
   color: #FFFFFF;
-  border-color: var(--cobalt);
+  border-color: var(--cobalt-btn-bg);
   font-weight: 600;
 }
 
@@ -128,7 +148,8 @@ button.link-btn {
   border: none;
   background: transparent;
   color: var(--cobalt-text);
-  padding: 0;
+  padding: 4px 2px;
+  min-height: 24px;
   font-size: 12px;
   font-weight: 600;
   text-decoration: underline;
@@ -149,6 +170,15 @@ main {
 @media (max-width: 960px) {
   main { grid-template-columns: 1fr; }
   .panel-sticky { position: static !important; max-height: none !important; }
+  .editor-wrap-tall textarea { max-height: none; }
+}
+
+@media (max-width: 480px) {
+  header { position: static; padding: 10px 14px; }
+  main { padding: 0 10px 28px; margin: 12px auto; gap: 14px; }
+  .panel { padding: 14px; border-radius: 12px; }
+  .flag-row { flex-direction: column; align-items: stretch; }
+  .flag-row-actions { justify-content: flex-end; }
 }
 
 .panel {
@@ -216,8 +246,16 @@ main {
   list-style: none;
 }
 
+.ground-truth-box summary::after {
+  content: '\25B8';
+  font-size: 12px;
+  color: var(--muted);
+  transition: transform 0.15s ease;
+  margin-left: auto;
+}
 .ground-truth-box summary::-webkit-details-marker { display: none; }
 .ground-truth-box[open] summary { margin-bottom: 8px; color: var(--text); }
+.ground-truth-box[open] summary::after { transform: rotate(90deg); }
 
 .ground-truth-textarea {
   min-height: 110px;
@@ -267,7 +305,7 @@ main {
   border-color: var(--emerald);
   color: var(--emerald-text);
 }
-button.clarity-chip { cursor: pointer; }
+button.clarity-chip { cursor: pointer; min-height: 26px; }
 button.clarity-chip:hover { border-color: var(--cobalt); }
 
 textarea {
@@ -297,6 +335,7 @@ textarea {
 }
 
 .editor-wrap:focus-within {
+  outline: 2px solid transparent;
   border-color: var(--cobalt);
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.22);
 }
@@ -372,6 +411,7 @@ textarea {
 .card strong { font-size: 14px; line-height: 1.45; color: var(--text); }
 .card.amber { border-left: 4px solid var(--amber); background: var(--amber-bg); }
 .card.cobalt { border-left: 4px solid var(--cobalt); background: var(--cobalt-bg); }
+.card.advisory { border-left: 4px solid var(--control-border); background: var(--surface-alt); }
 .card.active-card { border-color: var(--amber); box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.25); }
 
 .card-meta {
@@ -445,7 +485,7 @@ textarea {
   color: var(--cobalt-text);
 }
 .starter-btn:hover:not(:disabled) {
-  background: var(--cobalt);
+  background: var(--cobalt-btn-bg);
   color: #FFFFFF;
 }
 
@@ -509,7 +549,8 @@ textarea {
   color: var(--muted);
   font-size: 11px;
   font-weight: 500;
-  padding: 3px 10px;
+  min-height: 26px;
+  padding: 4px 10px;
   border-radius: 999px;
   cursor: pointer;
 }
@@ -551,23 +592,30 @@ textarea {
 .suggestions { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip {
   font-size: 12px;
+  min-height: 26px;
   padding: 4px 10px;
   border-radius: 999px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--control-border);
   background: var(--surface);
   color: var(--text);
   cursor: pointer;
 }
-.chip.active { border-color: var(--cobalt); background: var(--cobalt); color: #FFF; }
+.chip.active { border-color: var(--cobalt-btn-bg); background: var(--cobalt-btn-bg); color: #FFF; }
 
-input[type="text"], input[type="password"] {
+input[type="text"], input[type="password"], .claim-edit-textarea {
   width: 100%;
   padding: 9px 12px;
   border-radius: 8px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--control-border);
   background: var(--surface);
   color: var(--text);
   font-size: 13px;
+}
+.claim-edit-textarea {
+  min-height: 68px;
+  font-family: inherit;
+  line-height: 1.45;
+  resize: vertical;
 }
 
 .gate-bar {
@@ -594,6 +642,8 @@ input[type="text"], input[type="password"] {
 .modal {
   width: 100%;
   max-width: 500px;
+  max-height: 90dvh;
+  overflow-y: auto;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 16px;
@@ -605,7 +655,7 @@ input[type="text"], input[type="password"] {
 }
 .modal-wide {
   max-width: 900px;
-  max-height: 85vh;
+  max-height: 85dvh;
 }
 .settings-group { display: flex; flex-direction: column; gap: 6px; }
 .field-label { font-size: 12px; font-weight: 600; color: var(--text); }
