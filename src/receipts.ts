@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { hashText } from './parser.ts';
 import type { ClaimResolution, DefenseReceipt, Profile } from './types.ts';
 
@@ -8,6 +8,13 @@ const DEFAULT_RECEIPTS_REL = join('.answerable', 'receipts.json');
 
 interface ReceiptStore {
   files: Record<string, DefenseReceipt>;
+}
+
+export function normalizeReceiptKey(fileKey: string, cwd: string = process.cwd()): string {
+  if (!fileKey || fileKey === 'clipboard' || fileKey === '-') return fileKey;
+  const absTarget = isAbsolute(fileKey) ? fileKey : resolve(cwd, fileKey);
+  const rel = relative(cwd, absTarget);
+  return (rel || fileKey).replace(/\\/g, '/');
 }
 
 export function getReceiptsPath(cwd: string = process.cwd()): string {
@@ -19,7 +26,8 @@ export function loadReceipt(fileKey: string, cwd: string = process.cwd()): Defen
   if (!existsSync(path)) return null;
   try {
     const store = JSON.parse(readFileSync(path, 'utf8')) as ReceiptStore;
-    return store.files?.[fileKey] ?? null;
+    const normalized = normalizeReceiptKey(fileKey, cwd);
+    return store.files?.[normalized] ?? store.files?.[fileKey] ?? null;
   } catch {
     return null;
   }
@@ -62,7 +70,7 @@ export function saveReceipt(
     claims,
   };
 
-  store.files[fileKey] = receipt;
+  store.files[normalizeReceiptKey(fileKey, cwd)] = receipt;
   writeFileSync(path, JSON.stringify(store, null, 2) + '\n', 'utf8');
   return receipt;
 }
@@ -71,7 +79,8 @@ export function verifyReceiptForText(
   fileKey: string,
   draftText: string,
   cwd: string = process.cwd(),
-): { valid: boolean; receipt: DefenseReceipt | null } {
+  options?: { expectedProfile?: Profile; expectedRuleVersion?: string },
+): { valid: boolean; receipt: DefenseReceipt | null; source: 'pr-footer' | 'local' | 'none' } {
   const prHash = extractPrReceiptFooter(draftText);
   const cleanText = stripPrReceiptFooter(draftText);
   const currentHash = hashText(cleanText);
@@ -79,6 +88,7 @@ export function verifyReceiptForText(
   if (prHash && prHash === currentHash) {
     return {
       valid: true,
+      source: 'pr-footer',
       receipt: {
         draftHash: prHash,
         profile: 'pr',
@@ -90,10 +100,14 @@ export function verifyReceiptForText(
   }
 
   const receipt = loadReceipt(fileKey, cwd);
-  if (!receipt) return { valid: false, receipt: null };
+  if (!receipt) return { valid: false, receipt: null, source: 'none' };
+  const hashMatches = receipt.draftHash === currentHash;
+  const profileMatches = !options?.expectedProfile || receipt.profile === options.expectedProfile;
+  const versionMatches = !options?.expectedRuleVersion || receipt.ruleVersion === options.expectedRuleVersion;
   return {
-    valid: receipt.draftHash === currentHash,
+    valid: hashMatches && profileMatches && versionMatches,
     receipt,
+    source: 'local',
   };
 }
 

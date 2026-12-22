@@ -1,4 +1,5 @@
 import { runBloatScan } from './bloat-scanner.ts';
+import { extractDeterministicClaims } from './claims-core.ts';
 import { extractAndTriageClaimsDetailed } from './claims.ts';
 import { clarityKeyForIssue, runClarityScan } from './clarity-core.ts';
 import { loadConfig, type AnswerableConfig } from './config.ts';
@@ -42,7 +43,7 @@ export async function analyzeDraft(text: string, options: AnalyzeOptions = {}): 
   const bloat = runBloatScan(text).filter(
     (b) => !dismissed.has(stageAKeyForBloat(b)),
   );
-  const { claims: rawClaims, llmWarning } = await extractAndTriageClaimsDetailed(text, {
+  const { claims: rawClaims, truncatedClaims, llmWarning } = await extractAndTriageClaimsDetailed(text, {
     profile,
     mode,
     diff: options.diff,
@@ -74,6 +75,7 @@ export async function analyzeDraft(text: string, options: AnalyzeOptions = {}): 
         claimText: c.text,
         resolution: cached.resolution,
         answer: '(cached from previous run)',
+        fromReceipt: true,
       },
     };
   });
@@ -81,7 +83,10 @@ export async function analyzeDraft(text: string, options: AnalyzeOptions = {}): 
   const wordCount = countWords(text);
   const bloatWordCount = bloat.reduce((sum, b) => sum + countWords(b.sentence), 0);
   const bloatPercent = wordCount > 0 ? Math.min(100, Math.round((bloatWordCount / wordCount) * 100)) : 0;
-  const groundedSpecifics = checkGroundedSpecifics(text, profile);
+  const mismatchedSentences = claims
+    .filter((c) => c.groundTruthMismatch || c.diffMismatch)
+    .map((c) => c.text);
+  const groundedSpecifics = checkGroundedSpecifics(text, profile, [], mismatchedSentences);
   const rawClarity = runClarityScan(text);
   const clarity = {
     metrics: rawClarity.metrics,
@@ -101,6 +106,7 @@ export async function analyzeDraft(text: string, options: AnalyzeOptions = {}): 
     groundedSpecifics,
     clarity,
     groundTruthUsed: Boolean((options.groundTruth || options.diff || '').trim()),
+    ...(truncatedClaims > 0 ? { truncatedClaims } : {}),
     ...(llmWarning ? { llmWarning } : {}),
   };
 }
@@ -156,14 +162,15 @@ export function evaluateShipGate(
       };
       continue;
     }
-    if (!res.answer.startsWith('(cached')) {
+    const isVerifiedCached = res.fromReceipt === true && claim.cachedResolution === res;
+    if (!isVerifiedCached) {
       const check = validateAnswer(res.updatedText || res.answer, res.resolution);
       if (!check.valid) {
         counts.unsupported += 1;
         claimStatuses[claim.id] = { valid: false, reason: check.reason };
         continue;
       }
-      if (res.resolution === 'waived' && !(res.answer || '').trim()) {
+      if (res.resolution === 'waived' && (res.answer || '').trim().length < 4) {
         unverifiedWaivers += 1;
       }
     }
@@ -171,7 +178,33 @@ export function evaluateShipGate(
     counts[res.resolution] += 1;
   }
 
-  const groundedSpecifics = checkGroundedSpecifics(text, analysis.profile, resolutions);
+  // Re-scan patchedText for newly introduced claims added via woven edits so fabricated CVEs/metrics cannot bypass the gate.
+  const hasWovenEdit = resolutions.some((r) => r.resolution === 'woven' && r.updatedText && r.updatedText.trim().length > 0);
+  if (hasWovenEdit) {
+    const knownTexts = new Set(analysis.claims.map((c) => c.text.trim()));
+    for (const r of resolutions) {
+      if (r.resolution === 'woven' && r.updatedText) knownTexts.add(r.updatedText.trim());
+    }
+    const injectedClaims = extractDeterministicClaims(text, analysis.profile).filter((c) => {
+      if (analysis.claims.some((orig) => orig.id === c.id)) return false;
+      const inEditedText = resolutions.some(
+        (r) =>
+          r.resolution === 'woven' &&
+          r.updatedText &&
+          r.updatedText.trim() !== r.claimText.trim() &&
+          (c.text.includes(r.updatedText.trim()) || r.updatedText.includes(c.text)),
+      );
+      return inEditedText && (c.priority <= 2 || !knownTexts.has(c.text.trim()));
+    });
+    if (injectedClaims.length > 0) {
+      counts.unsupported += injectedClaims.length;
+    }
+  }
+
+  const mismatchedSentences = analysis.claims
+    .filter((c) => (c.groundTruthMismatch || c.diffMismatch) && !resolutions.some((r) => r.claimId === c.id && (r.resolution === 'softened' || r.resolution === 'waived')))
+    .map((c) => c.text);
+  const groundedSpecifics = checkGroundedSpecifics(text, analysis.profile, resolutions, mismatchedSentences);
   const passed =
     currentTells.length === 0 &&
     currentBloat.length === 0 &&

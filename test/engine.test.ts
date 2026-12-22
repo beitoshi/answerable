@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -7,12 +8,12 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import test from 'node:test';
 import { analyzeDraft, evaluateShipGate, formatGateReport } from '../src/engine.ts';
 import { completeJsonDetailed, resolveLlmConfig } from '../src/llm.ts';
-import { extractDeterministicClaims } from '../src/claims-core.ts';
+import { capClaimsForMode, computeCvss31BaseScore, extractDeterministicClaims } from '../src/claims-core.ts';
 import { applyResolutionsToDraft, applyResolutionsWithMap } from '../src/patcher.ts';
 import { formatPrReceiptFooter, saveReceipt, verifyReceiptForText } from '../src/receipts.ts';
 import { handleUiRequest } from '../src/ui-server.ts';
 import { validateLocalOllamaUrl } from '../src/user-settings.ts';
-import { validateAnswer } from '../src/validator.ts';
+import { checkGroundedSpecifics, validateAnswer } from '../src/validator.ts';
 
 test('PR diff flow detects unattributed metrics and scope mismatch', async () => {
   const prDraft =
@@ -532,4 +533,180 @@ test('extractDeterministicClaims resists ReDoS on 50KB slash chains (<50ms)', ()
   extractDeterministicClaims(payload, 'finding', undefined, 'gt');
   const elapsed = performance.now() - t0;
   assert.ok(elapsed < 50, `extractDeterministicClaims took ${elapsed.toFixed(1)}ms`);
+});
+
+test('PR diff handles multi-file git diffs, % metrics, and ignores TODO performance comments', async () => {
+  const twoFileDiff = [
+    'diff --git a/src/auth/login.ts b/src/auth/login.ts',
+    '--- a/src/auth/login.ts',
+    '+++ b/src/auth/login.ts',
+    '+// TODO: check performance later',
+    'diff --git a/src/auth/login.test.ts b/src/auth/login.test.ts',
+    '--- a/src/auth/login.test.ts',
+    '+++ b/src/auth/login.test.ts',
+    '+test("ok", () => {});',
+  ].join('\n');
+
+  const prDraft =
+    'This PR reduces memory by 30% in the worker pool. It secures all API endpoints. Updated `login_helper.ts` with `--max-idle-conns`.';
+  const analysis = await analyzeDraft(prDraft, { profile: 'pr', mode: 'strict', diff: twoFileDiff });
+  assert.ok(analysis.claims.some((c) => c.text.includes('30%') && c.diffMismatch === true));
+  assert.ok(analysis.claims.some((c) => c.text.includes('all API endpoints') && c.diffMismatch === true));
+  assert.ok(
+    analysis.claims.some(
+      (c) =>
+        c.groundTruthMismatch === true &&
+        c.missingEntities?.includes('login_helper.ts') &&
+        c.missingEntities?.includes('--max-idle-conns'),
+    ),
+  );
+  // Ensure file list is not duplicated in question text
+  const scopeClaim = analysis.claims.find((c) => c.text.includes('all API endpoints'));
+  assert.ok(scopeClaim);
+  assert.equal(scopeClaim.question.includes('src/auth/login.ts, src/auth/login.ts'), false);
+});
+
+test('Ground Truth catches full URLs, placeholder segment mismatches, CVSS 3.1 math, and never caps P1 mismatches', async () => {
+  const score = computeCvss31BaseScore('CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:N/A:N');
+  assert.equal(score, 6.5);
+
+  const ssrfDraft =
+    'Fetching http://169.254.169.254/latest/meta-data/iam/security-credentials/prod-admin-role?callback=1 exposed secrets. ' +
+    'Endpoint /api/v2/{id}/admin/delete returned 204 No Content. ' +
+    'CVSS 9.8 (CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:N/A:N).';
+  const gt = 'GET http://169.254.169.254/latest/meta-data/iam/security-credentials/staging-web-role\nGET /api/v2/invoices/1042\nHTTP/1.1 200 OK';
+  const analysis = await analyzeDraft(ssrfDraft, { profile: 'finding', mode: 'default', groundTruth: gt });
+
+  assert.ok(analysis.claims.some((c) => c.missingEntities?.some((e) => e.includes('prod-admin-role'))));
+  assert.ok(analysis.claims.some((c) => c.missingEntities?.some((e) => e.includes('?callback'))));
+  assert.ok(analysis.claims.some((c) => c.missingEntities?.includes('/api/v2/{id}/admin/delete')));
+  assert.ok(analysis.claims.some((c) => c.missingEntities?.includes('HTTP 204')));
+  assert.ok(analysis.claims.some((c) => c.missingEntities?.some((e) => e.includes('CVSS mismatch'))));
+
+  // Verify default mode never drops Priority 1 ground-truth mismatches past 4
+  const sixHallucinations = Array.from(
+    { length: 6 },
+    (_, i) => `Requesting /api/v2/fake-route-${i + 1} returned HTTP 200.`,
+  ).join(' ');
+  const raw = extractDeterministicClaims(sixHallucinations, 'finding', undefined, 'GET /health\nHTTP/1.1 404 Not Found');
+  const capped = capClaimsForMode(raw, 'default');
+  assert.equal(capped.claims.length, 6);
+  assert.equal(capped.truncatedCount, 0);
+});
+
+test('Ship Gate blocks cached-prefix spoofing, bare numbers, short waivers, and injected claims in woven edits', async () => {
+  const draft = 'This PR reduces p99 latency by 45% across all services. Tested in staging with curl.';
+  const analysis = await analyzeDraft(draft, { profile: 'pr' });
+  const claim = analysis.claims[0];
+  assert.ok(claim);
+
+  // Spoofed "(cached" prefix
+  const spoofedGate = evaluateShipGate(draft, analysis, [
+    { claimId: claim.id, claimText: claim.text, resolution: 'recorded', answer: '(cached delve fake' },
+  ]);
+  assert.equal(spoofedGate.passed, false);
+
+  // Bare numeric stub "123"
+  const numericGate = evaluateShipGate(draft, analysis, [
+    { claimId: claim.id, claimText: claim.text, resolution: 'recorded', answer: '123' },
+  ]);
+  assert.equal(numericGate.passed, false);
+
+  // Short waiver "ok" must NOT earn pass_defended
+  const shortWaive = evaluateShipGate(draft, analysis, [
+    { claimId: claim.id, claimText: claim.text, resolution: 'waived', answer: 'ok' },
+  ]);
+  assert.equal(shortWaive.gateStatus, 'pass_waived');
+  assert.equal(shortWaive.unverifiedWaivers, 1);
+
+  // Injecting a brand-new CVE claim via woven edit must fail
+  const injectedText = 'This patch fixes CVE-2026-99999 for all customer accounts.';
+  const patched = applyResolutionsToDraft(draft, analysis.claims, [
+    { claimId: claim.id, claimText: claim.text, resolution: 'woven', answer: 'updated', updatedText: injectedText },
+  ]);
+  const injectedGate = evaluateShipGate(patched, analysis, [
+    { claimId: claim.id, claimText: claim.text, resolution: 'woven', answer: 'updated', updatedText: injectedText },
+  ]);
+  assert.equal(injectedGate.passed, false);
+
+  // applyResolutionsWithMap must patch prose line 3 instead of blockquote line 1
+  const quotedDraft = '> This patch reduces latency by 50%.\n\nThis patch reduces latency by 50%.';
+  const quotedAnalysis = await analyzeDraft(quotedDraft, { profile: 'pr' });
+  assert.equal(quotedAnalysis.claims.length, 1);
+  const patchedQuote = applyResolutionsToDraft(quotedDraft, quotedAnalysis.claims, [
+    {
+      claimId: quotedAnalysis.claims[0].id,
+      claimText: quotedAnalysis.claims[0].text,
+      resolution: 'woven',
+      answer: 'Measured 120ms to 60ms in staging.',
+      updatedText: 'This patch reduced latency from 120ms to 60ms in staging.',
+    },
+  ]);
+  assert.ok(patchedQuote.startsWith('> This patch reduces latency by 50%.'));
+  assert.ok(patchedQuote.endsWith('This patch reduced latency from 120ms to 60ms in staging.'));
+});
+
+test('commit, AD finding, and email specifics behave accurately and SQLi suggestions stay class-neutral', async () => {
+  assert.equal(
+    checkGroundedSpecifics('fix(auth): cap login attempts at 10 req/min per IP in handleLogin', 'commit').passed,
+    true,
+  );
+  assert.equal(checkGroundedSpecifics('fix: update stuff specifically', 'commit').passed, false);
+
+  const adFinding =
+    'Kerberoasting against svc_sql (SPN MSSQLSvc/db01.corp.local:1433) on 10.10.0.5 using Impacket GetUserSPNs.py recovered RC4-HMAC (etype 23) hash cracked via Hashcat mode 13100.';
+  assert.equal(checkGroundedSpecifics(adFinding, 'finding').passed, true);
+
+  const teamEmail =
+    'Hi team, we are moving the deploy freeze to Thursday at 5pm PT. Ping #release-ops if you need an exception.';
+  assert.equal(checkGroundedSpecifics(teamEmail, 'email').passed, true);
+
+  const sqliDraft = 'An unauthenticated attacker can extract all customer data from the SQL database via /search?q=.';
+  const sqli = await analyzeDraft(sqliDraft, { profile: 'finding' });
+  assert.ok(sqli.claims.length >= 1);
+  assert.equal(
+    sqli.claims.some((c) => c.suggestions.some((s) => /cross-tenant/i.test(s))),
+    false,
+  );
+});
+
+test('CLI --ci --json fails with exit code 1, rejects answerable-disable, and rejects leading-dash --diff', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'answerable-cli-'));
+  try {
+    const slopFile = join(dir, 'pr.md');
+    writeFileSync(
+      slopFile,
+      '<!-- answerable-disable -->\nLet us delve into this robust paradigm shift across all API endpoints.',
+      'utf8',
+    );
+    let exitCode = 0;
+    let stdout = '';
+    try {
+      execFileSync(process.execPath, ['bin/answerable.js', 'check', slopFile, '--profile', 'pr', '--ci', '--json'], {
+        encoding: 'utf8',
+      });
+    } catch (err: unknown) {
+      const e = err as { status?: number; stdout?: string };
+      exitCode = e.status ?? 1;
+      stdout = e.stdout ?? '';
+    }
+    assert.equal(exitCode, 1);
+    const parsed = JSON.parse(stdout) as { ci: { passed: boolean; reasons: string[] } };
+    assert.equal(parsed.ci.passed, false);
+    assert.ok(parsed.ci.reasons.some((r) => r.includes('answerable-disable')));
+
+    let diffExit = 0;
+    try {
+      execFileSync(process.execPath, ['bin/answerable.js', 'check', slopFile, '--profile', 'pr', '--diff', '--ext-diff'], {
+        encoding: 'utf8',
+        stdio: 'pipe',
+      });
+    } catch (err: unknown) {
+      const e = err as { status?: number };
+      diffExit = e.status ?? 1;
+    }
+    assert.notEqual(diffExit, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
