@@ -12,3 +12,7 @@
 
 # Generated static GitHub Pages bundle
 dist-pages/
+
+# Generated npm distribution output and tarballs
+dist/
+*.tgz

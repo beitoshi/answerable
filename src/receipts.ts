@@ -3,7 +3,7 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { hashText } from './parser.ts';
 import type { ClaimResolution, DefenseReceipt, Profile } from './types.ts';
 
-export const RULE_VERSION = '0.1.0';
+export const RULE_VERSION = '0.2.0';
 const DEFAULT_RECEIPTS_REL = join('.answerable', 'receipts.json');
 
 interface ReceiptStore {

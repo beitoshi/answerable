@@ -1,20 +1,61 @@
 {
   "name": "answerable",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Writing coach that won't let you ship text you can't defend.",
   "license": "MIT",
+  "author": "beitoshi",
+  "homepage": "https://beitoshi.github.io/answerable/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/beitoshi/answerable.git"
+  },
+  "bugs": {
+    "url": "https://github.com/beitoshi/answerable/issues"
+  },
+  "keywords": [
+    "ai-writing",
+    "writing-coach",
+    "pentest",
+    "code-review",
+    "cli",
+    "linter",
+    "vale",
+    "fact-check",
+    "human-in-the-loop"
+  ],
   "type": "module",
+  "main": "./dist/engine.js",
+  "exports": {
+    ".": "./dist/engine.js",
+    "./core": "./dist/engine-core.js"
+  },
   "engines": {
     "node": ">=22.6.0"
   },
   "bin": {
     "answerable": "./bin/answerable.js"
   },
+  "files": [
+    "bin/answerable.js",
+    "dist/",
+    "rules/",
+    "web/index.html",
+    "web/styles.css",
+    "web/app.js",
+    "web/diff.js",
+    "web/word-export.js",
+    "assets/icon.svg",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
   "scripts": {
     "test": "node --test test/*.test.ts",
     "benchmark": "node scripts/benchmark.ts",
     "answerable": "node bin/answerable.js",
     "ui": "node bin/answerable.js ui",
-    "build:pages": "node scripts/build-pages.ts"
+    "build:npm": "node scripts/build-npm.ts",
+    "build:pages": "node scripts/build-pages.ts",
+    "prepack": "npm run build:npm"
   }
 }
