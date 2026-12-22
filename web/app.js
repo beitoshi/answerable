@@ -285,7 +285,7 @@ function currentScanKey() {
 function setBackgroundInert(isOpen) {
   if (headerEl) headerEl.inert = isOpen;
   if (mainEl) mainEl.inert = isOpen;
-  document.body.style.overflow = isOpen ? 'hidden' : '';
+  document.body.classList.toggle('modal-open', isOpen);
 }
 
 function updateStaleNotice() {
@@ -1554,8 +1554,7 @@ function legacyCopyPlainText(text) {
   const ta = document.createElement('textarea');
   ta.value = text;
   ta.setAttribute('readonly', '');
-  ta.style.position = 'fixed';
-  ta.style.opacity = '0';
+  ta.className = 'sr-only';
   document.body.appendChild(ta);
   ta.select();
   const ok = document.execCommand('copy');
