@@ -1,5 +1,5 @@
 function tokenizeWords(text) {
-  return String(text || '').match(/\s+|\S+/g) || [];
+  return String(text || '').match(/\s+|[A-Za-z0-9_]+|[^\sA-Za-z0-9_]/g) || [];
 }
 
 function tokenizeLines(text) {
@@ -175,8 +175,8 @@ function myersDiff(aTokens, bTokens, maxD = 2500) {
  * 2) Word-level Myers diff refines each changed hunk inline.
  */
 export function computeDiffBlocks(original, updated) {
-  const orig = String(original ?? '');
-  const upd = String(updated ?? '');
+  const orig = String(original ?? '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  const upd = String(updated ?? '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
 
   if (orig === upd) {
     const lineCount = orig ? tokenizeLines(orig).length : 0;

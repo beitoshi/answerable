@@ -243,6 +243,13 @@ export function maskNonProse(text: string): MaskedDocument {
     }
   }
 
+  // 9. Normalize typographic apostrophes/single quotes on masked scan view (1:1 offset preserving)
+  for (let i = 0; i < len; i += 1) {
+    if (chars[i] === '\u2019' || chars[i] === '\u2018') {
+      chars[i] = "'";
+    }
+  }
+
   return {
     masked: chars.join(''),
     original: text,

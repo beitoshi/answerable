@@ -28,12 +28,12 @@ test('runTellScan flags AI vocabulary, contrastive formulas, em-dash overuse, an
   const elapsedMs = performance.now() - t0;
 
   assert.ok(elapsedMs < 200, `Tell scan took ${elapsedMs}ms`);
-  assert.ok(tells.some((t) => t.match.toLowerCase() === 'delve'));
+  assert.ok(tells.some((t) => t.match.toLowerCase() === 'delve into'));
   assert.ok(tells.some((t) => t.match.toLowerCase() === 'robust'));
   assert.ok(tells.some((t) => t.category === 'formula'));
   assert.ok(tells.some((t) => t.rule === 'ai-tells.EmDashOveruse'));
-  // Ensure code block 'delve' was not flagged
-  assert.equal(tells.filter((t) => t.match.toLowerCase() === 'delve').length, 1);
+  // Ensure code block 'delve' was not flagged and 'delve into' was not double-counted
+  assert.equal(tells.filter((t) => t.match.toLowerCase().startsWith('delve')).length, 1);
 });
 
 test('runBloatScan and applyQuickToneFixes strip pentest textbook rambling', () => {
@@ -174,4 +174,33 @@ test('applySingleStageAFix respects code blocks and word boundaries (delve vs de
     suggestion: 'dig into',
   });
   assert.equal(res2.text, 'We delved into the trace. Now let us dig into deeper.');
+});
+
+test('Wave 3 AI rules catch curly apostrophes, inflections, uncontracted contrastives, and spare tech terms', () => {
+  const curly = 'It\u2019s not just a bug, it\u2019s a design flaw. It is worth noting this could possibly leak.';
+  const curlyTells = runTellScan(curly);
+  assert.ok(curlyTells.some((t) => t.rule === 'ai-tells.ContrastiveFormula'));
+  assert.ok(curlyTells.some((t) => t.rule === 'ai-tells.FillerPhrases'));
+  assert.ok(curlyTells.some((t) => t.rule === 'ai-tells.StackedHedging'));
+
+  const inflected = 'By leveraging a streamlined workflow and utilizing retries, it integrates seamlessly.';
+  const infTells = runTellScan(inflected);
+  assert.ok(infTells.some((t) => t.match.toLowerCase() === 'leveraging' && t.category === 'vocabulary'));
+  assert.ok(infTells.some((t) => t.match.toLowerCase() === 'utilizing'));
+  assert.ok(infTells.some((t) => t.match.toLowerCase() === 'seamlessly'));
+
+  const xssBloat = 'Cross-Site Scripting (XSS) is a web security vulnerability that allows arbitrary script execution.';
+  assert.ok(runBloatScan(xssBloat).length >= 1);
+
+  // Overlapping "delve into" must not double-count "delve"
+  const delve = runTellScan('We delve into the logs.');
+  assert.equal(delve.length, 1);
+  assert.equal(delve[0].match, 'delve into');
+
+  // Clean technical prose, != operators, and grammatical "that that" / "had had" must not false-positive
+  const cleanTech =
+    'We built a fuzzing harness to unpack the archive and verify each leading underscore. ' +
+    'The C2 beacon checks status != 0! Also flag != 1! Mode != 2! ' +
+    'We confirmed that that host had had two restarts.';
+  assert.equal(runTellScan(cleanTech).length, 0, JSON.stringify(runTellScan(cleanTech)));
 });

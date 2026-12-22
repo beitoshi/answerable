@@ -1,7 +1,7 @@
 extends: occurrence
 message: "Excessive exclamation mark ('%s'); tone down emphasis."
 nonword: true
-token: "!"
+token: "(?<![A-Za-z0-9_])!(?!=|[A-Za-z_])"
 max: 2
 scope: document
 level: warning

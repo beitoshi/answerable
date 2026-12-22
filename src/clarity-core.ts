@@ -1,10 +1,13 @@
-import { maskNonProse, offsetToLineCol } from './parser.ts';
+import { isRuleIgnoredAtLine, maskNonProse, offsetToLineCol, parseIgnoreDirectives } from './parser.ts';
 import type { ClarityIssue, ClarityMetrics, ClarityReport } from './types.ts';
 
 const HEADING_RE = /^#{1,6}\s+/;
 const LIST_ITEM_RE = /^\s*(?:[-*+]|\d+\.)\s+/;
 const TABLE_ROW_RE = /^\s*\|/;
-const ABBREVIATION_END_RE = /(?:^|[\s(])(?:e\.g|i\.e|vs|etc)\.$/i;
+const ABBREVIATION_END_RE =
+  /(?:^|[\s(])(?:e\.g|i\.e|vs|etc|fig|ref|no|dr|mr|ms|prof|inc|ltd|sec|ch|approx|al|u\.s)\.$/i;
+const PARALLEL_SCOPE_PREFIX_RE =
+  /^\s*(?:on\s+(?:primary|replica|secondary|leader|follower)|in\s+(?:staging|prod|production|dev|local)|step\s+\d+|for\s+(?:reads|writes|admin|users))\b/i;
 const CLAUSE_CHAINER_RE = /,\s*(?:which|while|whereas|thereby|whereby|resulting in|allowing|enabling|meaning that)\b|;/gi;
 const OF_CHAIN_RE = /\b(?:the|a|an)\s+[a-z]+\s+of\s+(?:the\s+)?[a-z]+(?:\s+[a-z]+)?\s+of\s+(?:the\s+)?[a-z]+(?:\s+[a-z]+)?\s+of\b/i;
 const WEAK_VERB_RE = /\b(?:perform|performs|performed|conduct|conducts|conducted|facilitate|facilitates|facilitated|utilize|utilizes|utilized|achieve|achieves|achieved|provide|provides|provided|enable|enables|enabled)\b/i;
@@ -16,6 +19,41 @@ const TECHNICAL_NOUN_ALLOWLIST = new Set([
   'authorization',
   'configuration',
   'implementation',
+  'implement',
+  'document',
+  'comment',
+  'segment',
+  'security',
+  'penetration',
+  'enumeration',
+  'exfiltration',
+  'impersonation',
+  'obfuscation',
+  'segmentation',
+  'sanitization',
+  'transaction',
+  'isolation',
+  'compaction',
+  'persistence',
+  'compression',
+  'enforcement',
+  'allocation',
+  'replication',
+  'partition',
+  'instrumentation',
+  'observability',
+  'durability',
+  'concurrency',
+  'consistency',
+  'session',
+  'version',
+  'operation',
+  'function',
+  'response',
+  'statement',
+  'argument',
+  'deployment',
+  'performance',
   'vulnerability',
   'execution',
   'injection',
@@ -81,6 +119,7 @@ interface ParsedParagraph {
   line: number;
   sentences: ParsedSentence[];
   words: number;
+  isList?: boolean;
 }
 
 function countProseWords(maskedSlice: string): number {
@@ -162,11 +201,33 @@ function extractContentStems(maskedText: string): Set<string> {
 
 export function runClarityScan(text: string): ClarityReport {
   const doc = maskNonProse(text);
+  const directives = parseIgnoreDirectives(text);
   const lines = doc.original.split('\n');
   const paragraphs: ParsedParagraph[] = [];
 
   let blockStart = -1;
   let blockEnd = -1;
+  let activeListSentences: ParsedSentence[] = [];
+  let activeListStart = -1;
+  let activeListLine = 1;
+
+  const flushList = () => {
+    if (activeListSentences.length > 0) {
+      const last = activeListSentences[activeListSentences.length - 1];
+      paragraphs.push({
+        start: activeListStart,
+        end: last.offset + last.text.length,
+        text: '',
+        maskedText: '',
+        line: activeListLine,
+        sentences: activeListSentences,
+        words: activeListSentences.reduce((sum, s) => sum + s.words, 0),
+        isList: true,
+      });
+    }
+    activeListSentences = [];
+    activeListStart = -1;
+  };
 
   const flush = () => {
     if (blockStart === -1 || blockEnd <= blockStart) return;
@@ -204,21 +265,44 @@ export function runClarityScan(text: string): ClarityReport {
     const trimmedMasked = maskedLine.trim();
     const trimmedRaw = rawLine.trim();
 
+    if (LIST_ITEM_RE.test(rawLine) && trimmedMasked) {
+      flush();
+      const markerMatch = rawLine.match(LIST_ITEM_RE);
+      const bodyStart = start + (markerMatch ? markerMatch[0].length : 0);
+      const itemSentences = splitParagraphSentences(
+        doc.original,
+        doc.masked,
+        doc.lineStarts,
+        bodyStart,
+        end,
+      );
+      if (itemSentences.length > 0) {
+        if (activeListStart === -1) {
+          activeListStart = start;
+          activeListLine = i + 1;
+        }
+        activeListSentences.push(...itemSentences);
+      }
+      continue;
+    }
+
     const isNonParagraphLine =
       !trimmedMasked ||
       HEADING_RE.test(trimmedRaw) ||
-      LIST_ITEM_RE.test(rawLine) ||
       TABLE_ROW_RE.test(rawLine);
 
     if (isNonParagraphLine) {
       flush();
+      flushList();
       continue;
     }
 
+    flushList();
     if (blockStart === -1) blockStart = start;
     blockEnd = end;
   }
   flush();
+  flushList();
 
   const issues: ClarityIssue[] = [];
   let totalSentenceWords = 0;
@@ -227,8 +311,12 @@ export function runClarityScan(text: string): ClarityReport {
   let longestSentenceText = '';
 
   for (const para of paragraphs) {
-    // 1. Wall-of-text paragraph detector
-    if (para.words >= 120 || para.sentences.length >= 6) {
+    // 1. Wall-of-text paragraph detector (skip bullet lists and terse multi-sentence timelines)
+    if (
+      !para.isList &&
+      (para.words >= 120 || (para.words >= 80 && para.sentences.length >= 6)) &&
+      !isRuleIgnoredAtLine(directives, para.line, 'clarity.DenseParagraph')
+    ) {
       const preview = para.text.slice(0, 80).replace(/\s+/g, ' ').trim();
       issues.push({
         rule: 'clarity.DenseParagraph',
@@ -251,7 +339,10 @@ export function runClarityScan(text: string): ClarityReport {
 
       // 2. Run-on sentence & clause stacking
       const chainers = [...sent.maskedText.matchAll(CLAUSE_CHAINER_RE)];
-      if (sent.words >= 38 || (sent.words >= 30 && chainers.length >= 2)) {
+      if (
+        (sent.words >= 38 || (sent.words >= 30 && chainers.length >= 2)) &&
+        !isRuleIgnoredAtLine(directives, sent.line, 'clarity.RunOnSentence')
+      ) {
         const splitHint = chainers[0] ? `Consider splitting at "${chainers[0][0].trim()}".` : 'Split into two shorter sentences.';
         issues.push({
           rule: 'clarity.RunOnSentence',
@@ -272,7 +363,7 @@ export function runClarityScan(text: string): ClarityReport {
       const uniqueNoms = new Set(nomMatches);
       const hasWeakNomPileup = uniqueNoms.size >= 3 && WEAK_VERB_RE.test(sent.maskedText);
 
-      if (hasOfChain || hasWeakNomPileup) {
+      if ((hasOfChain || hasWeakNomPileup) && !isRuleIgnoredAtLine(directives, sent.line, 'clarity.AbstractFog')) {
         issues.push({
           rule: 'clarity.AbstractFog',
           match: sent.text.slice(0, 75).replace(/\s+/g, ' ').trim() + (sent.text.length > 75 ? '...' : ''),
@@ -285,10 +376,15 @@ export function runClarityScan(text: string): ClarityReport {
         });
       }
 
-      // 4. Adjacent-sentence redundancy ("Semantic Echo")
-      if (sIdx > 0) {
+      // 4. Adjacent-sentence redundancy ("Semantic Echo") - prose paragraphs only, not parallel list items
+      if (!para.isList && sIdx > 0 && !isRuleIgnoredAtLine(directives, sent.line, 'clarity.RedundantEcho')) {
         const prev = para.sentences[sIdx - 1];
-        if (!CONTRAST_MARKER_RE.test(sent.maskedText)) {
+        const isParallelContrast =
+          PARALLEL_SCOPE_PREFIX_RE.test(prev.maskedText) &&
+          PARALLEL_SCOPE_PREFIX_RE.test(sent.maskedText) &&
+          prev.maskedText.trim().split(/\s+/).slice(0, 2).join(' ').toLowerCase() !==
+            sent.maskedText.trim().split(/\s+/).slice(0, 2).join(' ').toLowerCase();
+        if (!CONTRAST_MARKER_RE.test(sent.maskedText) && !isParallelContrast) {
           const prevStems = extractContentStems(prev.maskedText);
           const currStems = extractContentStems(sent.maskedText);
           if (prevStems.size >= 5 && currStems.size >= 5) {

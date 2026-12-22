@@ -3,3 +3,9 @@ message: "Repeated word '%s'."
 alpha: true
 ignorecase: true
 level: warning
+exceptions:
+  - that
+  - had
+  - is
+  - do
+  - can
