@@ -1,4 +1,4 @@
-import { capForMode, extractDeterministicClaims } from './claims-core.ts';
+import { capClaimsForMode, extractDeterministicClaims } from './claims-core.ts';
 import { clarityKeyForIssue, runClarityScan } from './clarity-core.ts';
 import { countWords, hashText } from './parser.ts';
 import {
@@ -59,12 +59,14 @@ export function analyzeDraftOffline(
   const bloat = scanBloatWithRules(text, bundle.bloat).filter(
     (b) => !dismissed.has(stageAKeyForBloat(b)),
   );
-  const rawClaims = extractDeterministicClaims(
+  const allDeterministicClaims = extractDeterministicClaims(
     text,
     profile,
     options.diff,
     options.groundTruth,
-  ).slice(0, capForMode(mode));
+  );
+  const capped = capClaimsForMode(allDeterministicClaims, mode);
+  const rawClaims = capped.claims;
 
   const claims = rawClaims.map((c) => {
     const quickRewrites: Array<{ label: string; text: string }> = [];
@@ -85,7 +87,10 @@ export function analyzeDraftOffline(
   const wordCount = countWords(text);
   const bloatWordCount = bloat.reduce((sum, b) => sum + countWords(b.sentence), 0);
   const bloatPercent = wordCount > 0 ? Math.min(100, Math.round((bloatWordCount / wordCount) * 100)) : 0;
-  const groundedSpecifics = checkGroundedSpecifics(text, profile);
+  const mismatchedSentences = claims
+    .filter((c) => c.groundTruthMismatch || c.diffMismatch)
+    .map((c) => c.text);
+  const groundedSpecifics = checkGroundedSpecifics(text, profile, [], mismatchedSentences);
   const rawClarity = runClarityScan(text);
   const clarity = {
     metrics: rawClarity.metrics,
@@ -105,6 +110,7 @@ export function analyzeDraftOffline(
     groundedSpecifics,
     clarity,
     groundTruthUsed: Boolean((options.groundTruth || options.diff || '').trim()),
+    ...(capped.truncatedCount > 0 ? { truncatedClaims: capped.truncatedCount } : {}),
   };
 }
 
@@ -201,14 +207,15 @@ export function evaluateShipGateOffline(
       };
       continue;
     }
-    if (!res.answer.startsWith('(cached')) {
+    const isVerifiedCached = res.fromReceipt === true && claim.cachedResolution === res;
+    if (!isVerifiedCached) {
       const check = validateAnswerWithScanner(res.updatedText || res.answer, res.resolution, tellScanFn);
       if (!check.valid) {
         counts.unsupported += 1;
         claimStatuses[claim.id] = { valid: false, reason: check.reason };
         continue;
       }
-      if (res.resolution === 'waived' && !(res.answer || '').trim()) {
+      if (res.resolution === 'waived' && (res.answer || '').trim().length < 4) {
         unverifiedWaivers += 1;
       }
     }
@@ -216,7 +223,28 @@ export function evaluateShipGateOffline(
     counts[res.resolution] += 1;
   }
 
-  const groundedSpecifics = checkGroundedSpecifics(patchedText, analysis.profile, resolutions);
+  const hasWovenEdit = resolutions.some((r) => r.resolution === 'woven' && r.updatedText && r.updatedText.trim().length > 0);
+  if (hasWovenEdit) {
+    const injectedClaims = extractDeterministicClaims(patchedText, analysis.profile).filter((c) => {
+      if (analysis.claims.some((orig) => orig.id === c.id)) return false;
+      const inEditedText = resolutions.some(
+        (r) =>
+          r.resolution === 'woven' &&
+          r.updatedText &&
+          r.updatedText.trim() !== r.claimText.trim() &&
+          (c.text.includes(r.updatedText.trim()) || r.updatedText.includes(c.text)),
+      );
+      return inEditedText && c.priority <= 2;
+    });
+    if (injectedClaims.length > 0) {
+      counts.unsupported += injectedClaims.length;
+    }
+  }
+
+  const mismatchedSentences = analysis.claims
+    .filter((c) => (c.groundTruthMismatch || c.diffMismatch) && !resolutions.some((r) => r.claimId === c.id && (r.resolution === 'softened' || r.resolution === 'waived')))
+    .map((c) => c.text);
+  const groundedSpecifics = checkGroundedSpecifics(patchedText, analysis.profile, resolutions, mismatchedSentences);
   const passed =
     currentTells.length === 0 &&
     currentBloat.length === 0 &&

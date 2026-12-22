@@ -1,3 +1,4 @@
+import { maskNonProse } from './parser.ts';
 import type { Claim, ClaimResolution } from './types.ts';
 
 export interface PatchSuggestionResult {
@@ -70,19 +71,8 @@ export function computeSuggestionPatch(claimText: string, suggestion: string): P
   }
 
   if (lower.includes('recalculate cvss')) {
-    if (/cvss\s*\d+(?:\.\d+)?/i.test(claimText)) {
-      return {
-        action: 'replace',
-        updatedText: claimText.replace(
-          /(cvss\s*\d+(?:\.\d+)?)/i,
-          '$1 (recalculate for verified vector)',
-        ),
-      };
-    }
-    return {
-      action: 'replace',
-      updatedText: appendNoteBeforePunctuation(claimText, 'recalculate CVSS for verified vector'),
-    };
+    // Keep text untouched so internal TODO notes never leak into client-facing reports.
+    return { action: 'keep', updatedText: claimText };
   }
 
   if (lower.includes('remove numeric cvss')) {
@@ -198,12 +188,22 @@ export function applyResolutionsWithMap(
     claimMap.set(c.id, c);
   }
 
+  const doc = maskNonProse(draftText);
   const pending: PendingEdit[] = [];
   for (const res of resolutions) {
     const claim = claimMap.get(res.claimId);
     const targetText = claim?.text ?? res.claimText;
     if (!targetText) continue;
-    const origStart = draftText.indexOf(targetText);
+    let origStart = -1;
+    if (
+      typeof claim?.offset === 'number' &&
+      draftText.slice(claim.offset, claim.offset + targetText.length) === targetText
+    ) {
+      origStart = claim.offset;
+    } else {
+      origStart = doc.masked.indexOf(targetText);
+      if (origStart === -1) origStart = draftText.indexOf(targetText);
+    }
     if (origStart === -1) continue;
     const origEnd = origStart + targetText.length;
 
@@ -222,6 +222,14 @@ export function applyResolutionsWithMap(
         nextText = '';
       } else if (patch.action === 'replace' && patch.updatedText !== targetText) {
         nextText = patch.updatedText;
+      }
+    }
+
+    // Preserve leading Markdown list marker when replacing a bulleted line
+    if (nextText && nextText.length > 0) {
+      const markerMatch = targetText.match(/^([ \t]*(?:[-*+]|\d+\.)[ \t]+)/);
+      if (markerMatch && !/^[ \t]*(?:[-*+]|\d+\.)[ \t]+/.test(nextText)) {
+        nextText = markerMatch[1] + nextText;
       }
     }
 

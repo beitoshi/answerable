@@ -4,16 +4,18 @@ import { stdin as input, stdout as output } from 'node:process';
 import { createInterface } from 'node:readline/promises';
 import { analyzeDraft, evaluateShipGate, formatGateReport } from './engine.ts';
 import { applyResolutionsToDraft } from './patcher.ts';
-import { loadReceipt, saveReceipt, verifyReceiptForText } from './receipts.ts';
-import type { ClaimResolution, Mode, Profile, ResolutionType } from './types.ts';
+import { loadReceipt, RULE_VERSION, saveReceipt, verifyReceiptForText } from './receipts.ts';
+import type { AnalysisResult, ClaimResolution, Mode, Profile, ResolutionType } from './types.ts';
 import { startUiServer } from './ui-server.ts';
 import { validateAnswer } from './validator.ts';
 import { applyQuickToneFixes } from './vale-runner.ts';
 
+const VALID_PROFILES = new Set<Profile>(['pr', 'adr', 'doc', 'finding', 'memo', 'email', 'commit']);
+
 const HELP_TEXT = `Answerable | Writing coach that won't let you ship text you can't defend.
 
 Usage:
-  answerable check <file> [--profile pr|adr|doc|finding|memo|email] [--diff <ref>] [--ground-truth <file>] [--quick|--strict] [--ci] [--json]
+  answerable check <file|-> [--profile pr|adr|doc|finding|memo|email|commit] [--diff <ref>] [--diff-file <path>] [--ground-truth <file>] [--quick|--strict] [--ci] [--json]
   answerable paste [--profile finding] [--quick|--strict]
   answerable ui [--port 4321]
   answerable --help | --version
@@ -25,16 +27,18 @@ function parseArgs(argv: string[]): {
   profile: Profile;
   mode: Mode;
   diffRef?: string;
+  diffFile?: string;
   groundTruthPath?: string;
   ci: boolean;
   json: boolean;
   port: number;
 } {
-  let command = argv[0] ?? '--help';
+  const command = argv[0] ?? '--help';
   let target: string | undefined;
   let profile: Profile = command === 'paste' ? 'finding' : 'doc';
   let mode: Mode = 'default';
   let diffRef: string | undefined;
+  let diffFile: string | undefined;
   let groundTruthPath: string | undefined;
   let ci = false;
   let json = false;
@@ -42,14 +46,27 @@ function parseArgs(argv: string[]): {
 
   for (let i = 1; i < argv.length; i += 1) {
     const arg = argv[i];
-    if (arg === '--profile' && argv[i + 1]) {
-      profile = argv[++i] as Profile;
-    } else if (arg === '--diff' && argv[i + 1]) {
-      diffRef = argv[++i];
-    } else if (arg === '--ground-truth' && argv[i + 1]) {
-      groundTruthPath = argv[++i];
-    } else if (arg === '--port' && argv[i + 1]) {
-      port = Number(argv[++i]) || 4321;
+    if (arg === '--profile') {
+      const next = argv[++i];
+      if (!next || !VALID_PROFILES.has(next as Profile)) {
+        throw new Error(`Invalid profile "${next ?? ''}". Expected one of: ${[...VALID_PROFILES].join(', ')}.`);
+      }
+      profile = next as Profile;
+    } else if (arg === '--diff') {
+      const next = argv[++i];
+      if (!next) throw new Error('Missing value for --diff.');
+      diffRef = next;
+    } else if (arg === '--diff-file') {
+      const next = argv[++i];
+      if (!next) throw new Error('Missing value for --diff-file.');
+      diffFile = next;
+    } else if (arg === '--ground-truth') {
+      const next = argv[++i];
+      if (!next) throw new Error('Missing value for --ground-truth.');
+      groundTruthPath = next;
+    } else if (arg === '--port') {
+      const next = argv[++i];
+      port = Number(next) || 4321;
     } else if (arg === '--quick') {
       mode = 'quick';
     } else if (arg === '--strict') {
@@ -58,20 +75,34 @@ function parseArgs(argv: string[]): {
       ci = true;
     } else if (arg === '--json') {
       json = true;
-    } else if (!arg.startsWith('-') && !target) {
+    } else if (arg === '-' && !target) {
+      target = '-';
+    } else if (arg.startsWith('-')) {
+      throw new Error(`Unknown flag: ${arg}`);
+    } else if (!target) {
       target = arg;
     }
   }
 
-  return { command, target, profile, mode, diffRef, groundTruthPath, ci, json, port };
+  return { command, target, profile, mode, diffRef, diffFile, groundTruthPath, ci, json, port };
 }
 
-function loadGitDiff(diffRef?: string): string | undefined {
+function loadGitDiff(diffRef?: string, diffFile?: string): string | undefined {
+  if (diffFile) {
+    return readFileSync(diffFile, 'utf8');
+  }
   if (!diffRef) return undefined;
+  if (diffRef.startsWith('-')) {
+    throw new Error(`Invalid --diff revision "${diffRef}": revisions must not start with '-'.`);
+  }
   try {
-    return execFileSync('git', ['diff', diffRef], { encoding: 'utf8' });
-  } catch {
-    return undefined;
+    return execFileSync('git', ['diff', '--no-ext-diff', diffRef, '--'], {
+      encoding: 'utf8',
+      maxBuffer: 20 * 1024 * 1024,
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new Error(`Failed to read git diff for "${diffRef}": ${msg}`);
   }
 }
 
@@ -136,12 +167,14 @@ async function runInteractiveSession(
   fileKey: string,
   diff?: string,
   groundTruth?: string,
+  initialAnalysis?: AnalysisResult,
 ): Promise<{ text: string; passed: boolean; resolutions: ClaimResolution[] }> {
   const rl = createInterface({ input, output });
   try {
     let text = initialText;
     const existingReceipt = loadReceipt(fileKey);
-    let analysis = await analyzeDraft(text, { profile, mode, diff, groundTruth, existingReceipt });
+    let analysis =
+      initialAnalysis ?? (await analyzeDraft(text, { profile, mode, diff, groundTruth, existingReceipt }));
     if (analysis.llmWarning) {
       console.warn(`\nNote: ${analysis.llmWarning}`);
     }
@@ -175,18 +208,21 @@ async function runInteractiveSession(
           continue;
         }
         console.log(`\n> ${claim.question}`);
-        const answer = (await rl.question('  Answer: ')).trim();
         let resolution: ResolutionType = 'woven';
-        let normalizedAnswer = answer;
-        if (answer.toLowerCase() === 'c' || answer.toLowerCase().startsWith('cut')) {
-          resolution = 'softened';
-          normalizedAnswer = '';
-        } else if (answer.toLowerCase() === 'k' || answer.toLowerCase().startsWith('keep')) {
-          resolution = 'waived';
-          normalizedAnswer = answer.toLowerCase() === 'k' ? '' : answer.replace(/^keep\s*:?\s*/i, '').trim();
-        }
-        const check = validateAnswer(normalizedAnswer, resolution);
-        if (!check.valid) {
+        let normalizedAnswer = '';
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          const answer = (await rl.question('  Answer: ')).trim();
+          resolution = 'woven';
+          normalizedAnswer = answer;
+          if (answer.toLowerCase() === 'c' || answer.toLowerCase().startsWith('cut')) {
+            resolution = 'softened';
+            normalizedAnswer = '';
+          } else if (answer.toLowerCase() === 'k' || answer.toLowerCase().startsWith('keep')) {
+            resolution = 'waived';
+            normalizedAnswer = answer.toLowerCase() === 'k' ? '' : answer.replace(/^keep\s*:?\s*/i, '').trim();
+          }
+          const check = validateAnswer(normalizedAnswer, resolution);
+          if (check.valid) break;
           console.log(`  Note: ${check.reason}`);
         }
         resolutions.push({
@@ -245,12 +281,13 @@ export async function main(argv: string[]): Promise<void> {
 
   if (opts.command === 'check') {
     if (!opts.target) {
-      throw new Error('Missing file argument. Usage: answerable check <file>');
+      throw new Error('Missing file argument. Usage: answerable check <file|->');
     }
-    const text = readFileSync(opts.target, 'utf8');
-    const diff = loadGitDiff(opts.diffRef);
+    const isStdin = opts.target === '-';
+    const text = isStdin ? readFileSync(0, 'utf8') : readFileSync(opts.target, 'utf8');
+    const diff = loadGitDiff(opts.diffRef, opts.diffFile);
     const groundTruth = loadGroundTruthFile(opts.groundTruthPath);
-    const existingReceipt = loadReceipt(opts.target);
+    const existingReceipt = isStdin ? null : loadReceipt(opts.target);
     const analysis = await analyzeDraft(text, {
       profile: opts.profile,
       mode: opts.mode,
@@ -259,23 +296,75 @@ export async function main(argv: string[]): Promise<void> {
       existingReceipt,
     });
 
+    if (opts.ci) {
+      const receiptCheck = verifyReceiptForText(opts.target, text, process.cwd(), {
+        expectedProfile: opts.profile,
+        expectedRuleVersion: RULE_VERSION,
+      });
+      const hasDisableDirective = /<!--\s*answerable-disable\b/i.test(text);
+      const mismatchCount = analysis.claims.filter(
+        (c) => c.diffMismatch || c.groundTruthMismatch,
+      ).length;
+      const unresolvedClaims = analysis.claims.filter(
+        (c) => !receiptCheck.receipt?.claims?.[c.id],
+      ).length;
+      const reasons: string[] = [];
+      if (hasDisableDirective) reasons.push('inline answerable-disable is disallowed in CI mode');
+      if (analysis.tells.length > 0) reasons.push(`${analysis.tells.length} AI tell(s) remaining`);
+      if (analysis.bloat.length > 0) reasons.push(`${analysis.bloat.length} bloat block(s) remaining`);
+      if (!analysis.groundedSpecifics.passed) reasons.push(`grounded specifics failed: ${analysis.groundedSpecifics.detail}`);
+      if (mismatchCount > 0) reasons.push(`${mismatchCount} ground-truth/diff mismatch(es)`);
+      if (!receiptCheck.valid || receiptCheck.source === 'pr-footer') {
+        if (unresolvedClaims > 0) reasons.push(`${unresolvedClaims} unresolved claim(s) without a local defense receipt`);
+        if (!receiptCheck.valid) reasons.push('missing or stale receipt');
+      } else if (unresolvedClaims > 0) {
+        reasons.push(`${unresolvedClaims} unresolved claim(s) not covered by receipt`);
+      }
+
+      const passed = reasons.length === 0;
+      if (opts.json) {
+        console.log(
+          JSON.stringify(
+            {
+              ...analysis,
+              ci: {
+                passed,
+                receiptValid: receiptCheck.valid,
+                receiptSource: receiptCheck.source,
+                reasons,
+              },
+            },
+            null,
+            2,
+          ),
+        );
+      } else {
+        console.log(
+          `Answerable CI Gate: ${passed ? 'PASS' : 'FAIL'} (${opts.target}: tells=${analysis.tells.length}, bloat=${analysis.bloat.length}, mismatches=${mismatchCount}, receipt=${receiptCheck.valid ? receiptCheck.source : 'missing/stale'})`,
+        );
+        for (const r of reasons) {
+          console.log(`  - ${r}`);
+        }
+      }
+      if (!passed) process.exitCode = 1;
+      return;
+    }
+
     if (opts.json) {
       console.log(JSON.stringify(analysis, null, 2));
       return;
     }
 
-    if (opts.ci) {
-      const receiptCheck = verifyReceiptForText(opts.target, text);
-      const passed = analysis.tells.length === 0 && analysis.bloat.length === 0 && receiptCheck.valid;
-      console.log(
-        `Answerable CI Gate: ${passed ? 'PASS' : 'FAIL'} (${opts.target}: tells=${analysis.tells.length}, bloat=${analysis.bloat.length}, receipt=${receiptCheck.valid ? 'valid' : 'missing/stale'})`,
-      );
-      if (!passed) process.exitCode = 1;
-      return;
-    }
-
-    const result = await runInteractiveSession(text, opts.profile, opts.mode, opts.target, diff, groundTruth);
-    if (result.text !== text) {
+    const result = await runInteractiveSession(
+      text,
+      opts.profile,
+      opts.mode,
+      opts.target,
+      diff,
+      groundTruth,
+      analysis,
+    );
+    if (!isStdin && result.text !== text) {
       writeFileSync(opts.target, result.text, 'utf8');
     }
     if (!result.passed) process.exitCode = 1;

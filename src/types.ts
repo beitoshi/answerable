@@ -46,6 +46,7 @@ export interface Claim {
   suggestions: string[];
   quickRewrites?: Array<{ label: string; text: string }>;
   line: number;
+  offset?: number;
   diffMismatch?: boolean;
   groundTruthMismatch?: boolean;
   missingEntities?: string[];
@@ -59,6 +60,7 @@ export interface ClaimResolution {
   answer: string;
   reason?: string;
   updatedText?: string;
+  fromReceipt?: boolean;
 }
 
 export interface DefenseReceipt {
@@ -139,5 +141,6 @@ export interface AnalysisResult {
   };
   clarity?: ClarityReport;
   groundTruthUsed?: boolean;
+  truncatedClaims?: number;
   llmWarning?: string;
 }
