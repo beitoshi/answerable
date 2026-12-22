@@ -11,7 +11,7 @@ import {
   sanitizeSettingsForUi,
   saveUserSettings,
 } from '../src/user-settings.ts';
-import { computeWordDiff } from '../web/diff.js';
+import { computeDiffBlocks, computeWordDiff } from '../web/diff.js';
 import { markdownToPlainText, markdownToWordHtml } from '../web/word-export.js';
 
 async function invoke(
@@ -83,6 +83,72 @@ test('computeWordDiff highlights deletions and additions cleanly', () => {
   assert.ok(parts.some((p) => p.type === 'del' && p.text.includes('robust')));
   assert.ok(parts.some((p) => p.type === 'add' && p.text.includes('reliable')));
   assert.ok(parts.some((p) => p.type === 'add' && p.text.includes('well.')));
+});
+
+test('computeWordDiff and computeDiffBlocks stay surgical on large multi-paragraph drafts', () => {
+  const middleParas = Array.from(
+    { length: 20 },
+    (_, i) =>
+      `Paragraph ${i + 1}: The service validates tenant ownership against the session cookie and records the audit entry for every authorized request inside the regional cluster.`,
+  );
+  const original = [
+    'Opening line uses a robust validation routine.',
+    ...middleParas,
+    'Closing line reports a seamless rollout with zero incidents.',
+  ].join('\n\n');
+  const updated = [
+    'Opening line uses a reliable validation routine.',
+    ...middleParas,
+    'Closing line reports a verified rollout with zero incidents.',
+  ].join('\n\n');
+
+  const ops = computeWordDiff(original, updated);
+  const rebuiltOrig = ops.filter((o) => o.type !== 'add').map((o) => o.text).join('');
+  const rebuiltUpd = ops.filter((o) => o.type !== 'del').map((o) => o.text).join('');
+  assert.equal(rebuiltOrig, original);
+  assert.equal(rebuiltUpd, updated);
+
+  // Middle paragraphs must stay untouched ('same'), never crossed out.
+  const sameText = ops.filter((o) => o.type === 'same').map((o) => o.text).join('');
+  assert.ok(sameText.includes('Paragraph 10:'));
+  const delText = ops.filter((o) => o.type === 'del').map((o) => o.text).join('');
+  assert.equal(delText.includes('Paragraph 10:'), false);
+  assert.ok(delText.includes('robust'));
+  assert.ok(delText.includes('seamless'));
+
+  const result = computeDiffBlocks(original, updated);
+  assert.equal(result.stats.changedBlocks, 2);
+  assert.equal(result.stats.deletedWords, 2);
+  assert.equal(result.stats.addedWords, 2);
+  assert.ok(result.stats.unchangedLines >= 20);
+  assert.equal(result.blocks.filter((b) => b.kind === 'changed').length, 2);
+  assert.equal(result.blocks.filter((b) => b.kind === 'unchanged').length, 1);
+});
+
+test('computeWordDiff handles large single-line paragraphs with multiple small edits', () => {
+  const words = Array.from({ length: 350 }, (_, i) => `token${i}`);
+  const original = words.join(' ');
+  const updatedWords = [...words];
+  updatedWords[12] = 'alpha';
+  updatedWords[330] = 'omega';
+  const updated = updatedWords.join(' ');
+
+  const ops = computeWordDiff(original, updated);
+  const rebuiltOrig = ops.filter((o) => o.type !== 'add').map((o) => o.text).join('');
+  const rebuiltUpd = ops.filter((o) => o.type !== 'del').map((o) => o.text).join('');
+  assert.equal(rebuiltOrig, original);
+  assert.equal(rebuiltUpd, updated);
+
+  const delWords = ops
+    .filter((o) => o.type === 'del')
+    .map((o) => o.text.trim())
+    .filter(Boolean);
+  const addWords = ops
+    .filter((o) => o.type === 'add')
+    .map((o) => o.text.trim())
+    .filter(Boolean);
+  assert.deepEqual(delWords, ['token12', 'token330']);
+  assert.deepEqual(addWords, ['alpha', 'omega']);
 });
 
 test('user settings store saves with 0600 permissions, preserves apiKey, and never leaks it to UI', () => {

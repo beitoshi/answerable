@@ -1,4 +1,4 @@
-import { computeWordDiff } from './diff.js';
+import { computeDiffBlocks, computeWordDiff } from './diff.js';
 import { markdownToPlainText, markdownToWordHtml } from './word-export.js';
 
 const SAMPLE_FINDING = `**High Severity (CVSS 8.6): Insecure Direct Object Reference (IDOR) Vulnerability**
@@ -190,6 +190,9 @@ let activeHighlightText = '';
 let activeClaimId = '';
 let hasManualFinalEdit = false;
 let activeOutputTab = 'clean';
+let diffViewMode = 'auto';
+let expandedDiffBlocks = new Set();
+let lastDiffSignature = '';
 let gateSeq = 0;
 let gateDebounceTimer = null;
 let lastClearedState = null;
@@ -354,6 +357,9 @@ function resetDraftState() {
   finalOutput.value = '';
   finalStats.textContent = '';
   diffOutputWrap.textContent = '';
+  diffViewMode = 'auto';
+  expandedDiffBlocks.clear();
+  lastDiffSignature = '';
   renderEmptyState();
   gateBadge.className = 'pill fail';
   gateBadge.textContent = 'Not scanned';
@@ -586,21 +592,129 @@ function renderDiffView() {
   diffOutputWrap.textContent = '';
   const base = originalSnapshot || draftInput.value;
   const updated = finalOutput.value;
-  const parts = computeWordDiff(base, updated);
-  if (parts.length === 0) {
-    diffOutputWrap.textContent = 'No text to compare yet.';
+
+  if (!base && !updated) {
+    const empty = document.createElement('div');
+    empty.className = 'diff-empty';
+    empty.textContent = 'No text to compare yet.';
+    diffOutputWrap.appendChild(empty);
     return;
   }
-  for (const part of parts) {
-    if (part.type === 'same') {
-      diffOutputWrap.appendChild(document.createTextNode(part.text));
-    } else {
-      const span = document.createElement('span');
-      span.className = part.type === 'del' ? 'diff-del' : 'diff-add';
-      span.textContent = part.text;
-      diffOutputWrap.appendChild(span);
-    }
+
+  if (base === updated) {
+    const empty = document.createElement('div');
+    empty.className = 'diff-empty';
+    empty.textContent = 'No changes yet. Apply a quick fix or edit a claim to see your diff.';
+    diffOutputWrap.appendChild(empty);
+    return;
   }
+
+  const signature = base + '\0' + updated;
+  if (signature !== lastDiffSignature) {
+    lastDiffSignature = signature;
+    expandedDiffBlocks.clear();
+  }
+
+  const { blocks, stats } = computeDiffBlocks(base, updated);
+  const hasUnchanged = blocks.some((b) => b.kind === 'unchanged');
+  const resolvedMode =
+    diffViewMode === 'auto' ? (stats.unchangedLines > 3 ? 'changes' : 'full') : diffViewMode;
+
+  const toolbar = document.createElement('div');
+  toolbar.className = 'diff-toolbar';
+
+  const summary = document.createElement('div');
+  summary.className = 'diff-summary';
+  summary.appendChild(
+    document.createTextNode(
+      stats.changedBlocks + (stats.changedBlocks === 1 ? ' change' : ' changes') + ' (',
+    ),
+  );
+  const delStat = document.createElement('span');
+  delStat.className = 'diff-stat-del';
+  delStat.textContent = '-' + stats.deletedWords;
+  summary.appendChild(delStat);
+  summary.appendChild(document.createTextNode(', '));
+  const addStat = document.createElement('span');
+  addStat.className = 'diff-stat-add';
+  addStat.textContent = '+' + stats.addedWords;
+  summary.appendChild(addStat);
+  summary.appendChild(document.createTextNode(' words)'));
+  toolbar.appendChild(summary);
+
+  if (hasUnchanged) {
+    const toggle = document.createElement('div');
+    toggle.className = 'diff-mode-toggle';
+
+    const changesBtn = document.createElement('button');
+    changesBtn.type = 'button';
+    changesBtn.className = 'diff-mode-btn' + (resolvedMode === 'changes' ? ' active' : '');
+    changesBtn.setAttribute('aria-pressed', String(resolvedMode === 'changes'));
+    changesBtn.textContent = 'Changes only';
+    changesBtn.addEventListener('click', () => {
+      diffViewMode = 'changes';
+      expandedDiffBlocks.clear();
+      renderDiffView();
+    });
+
+    const fullBtn = document.createElement('button');
+    fullBtn.type = 'button';
+    fullBtn.className = 'diff-mode-btn' + (resolvedMode === 'full' ? ' active' : '');
+    fullBtn.setAttribute('aria-pressed', String(resolvedMode === 'full'));
+    fullBtn.textContent = 'Full text';
+    fullBtn.addEventListener('click', () => {
+      diffViewMode = 'full';
+      renderDiffView();
+    });
+
+    toggle.appendChild(changesBtn);
+    toggle.appendChild(fullBtn);
+    toolbar.appendChild(toggle);
+  }
+
+  diffOutputWrap.appendChild(toolbar);
+
+  const body = document.createElement('div');
+  body.className = 'diff-body';
+
+  blocks.forEach((block, idx) => {
+    if (block.kind === 'changed') {
+      const hunk = document.createElement('div');
+      hunk.className = 'diff-hunk';
+      for (const part of block.parts) {
+        if (part.type === 'same') {
+          hunk.appendChild(document.createTextNode(part.text));
+        } else {
+          const span = document.createElement('span');
+          span.className = part.type === 'del' ? 'diff-del' : 'diff-add';
+          span.textContent = part.text;
+          hunk.appendChild(span);
+        }
+      }
+      body.appendChild(hunk);
+      return;
+    }
+
+    if (resolvedMode === 'full' || expandedDiffBlocks.has(idx)) {
+      const unchanged = document.createElement('div');
+      unchanged.className = 'diff-unchanged';
+      unchanged.textContent = block.text;
+      body.appendChild(unchanged);
+    } else {
+      const expandBtn = document.createElement('button');
+      expandBtn.type = 'button';
+      expandBtn.className = 'diff-collapsed-btn';
+      expandBtn.textContent =
+        'Show ' + block.lineCount + (block.lineCount === 1 ? ' unchanged line' : ' unchanged lines');
+      expandBtn.addEventListener('click', () => {
+        expandedDiffBlocks.add(idx);
+        renderDiffView();
+      });
+      body.appendChild(expandBtn);
+    }
+  });
+
+  diffOutputWrap.appendChild(body);
 }
 
 function updateFinalStats() {
