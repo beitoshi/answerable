@@ -54,14 +54,13 @@ let draftSaveTimer = null;
 function saveDraftToStorage() {
   try {
     const text = draftInput.value;
-    const gt = groundTruthInput ? groundTruthInput.value : '';
-    if (!text.trim() && !gt.trim()) {
-      localStorage.removeItem(DRAFT_STORAGE_KEY);
+    if (!text.trim()) {
+      sessionStorage.removeItem(DRAFT_STORAGE_KEY);
       return;
     }
-    localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify({
+    // Keep confidential groundTruth strictly in memory; persist only draft text in tab-scoped sessionStorage.
+    sessionStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify({
       draft: text,
-      groundTruth: gt,
       profile: profileSelect.value,
       mode: modeSelect.value,
       savedAt: Date.now()
@@ -96,6 +95,7 @@ function scheduleSaveDraft() {
 function clearSavedDraft() {
   clearTimeout(draftSaveTimer);
   try {
+    sessionStorage.removeItem(DRAFT_STORAGE_KEY);
     localStorage.removeItem(DRAFT_STORAGE_KEY);
   } catch {
     // Ignore storage failures
@@ -104,7 +104,9 @@ function clearSavedDraft() {
 
 function restoreSavedDraft() {
   try {
-    const raw = localStorage.getItem(DRAFT_STORAGE_KEY);
+    // Purge legacy localStorage entry so old groundTruth logs do not linger on disk.
+    localStorage.removeItem(DRAFT_STORAGE_KEY);
+    const raw = sessionStorage.getItem(DRAFT_STORAGE_KEY);
     if (!raw) return;
     const saved = JSON.parse(raw);
     if (!saved || typeof saved.draft !== 'string' || !saved.draft.trim()) return;
@@ -112,15 +114,10 @@ function restoreSavedDraft() {
       draftInput.value = saved.draft;
       originalSnapshot = saved.draft;
     }
-    if (groundTruthInput && typeof saved.groundTruth === 'string' && saved.groundTruth.trim()) {
-      groundTruthInput.value = saved.groundTruth;
-      if (groundTruthBox) groundTruthBox.open = true;
-      updateGroundTruthStatus();
-    }
     if (saved.profile) profileSelect.value = saved.profile;
     if (saved.mode) modeSelect.value = saved.mode;
     updateWordCount();
-    resultsArea.textContent = 'Restored your last local draft from browser storage. Click "Scan Tells, Bloat & Claims" to continue, or Clear to start fresh.';
+    resultsArea.textContent = 'Restored your last local draft from this browser tab. Click "Scan Tells, Bloat & Claims" to continue, or Clear to start fresh.';
   } catch {
     // Ignore malformed saved state
   }
@@ -1075,7 +1072,7 @@ function renderResults() {
           '[Bloat] "' + b.match + '" : ' + b.message,
           b.sentence,
           stageAKeyForBloat(b),
-          { kind: 'bloat', match: b.match, sentence: b.sentence },
+          { kind: 'bloat', match: b.match, sentence: b.sentence, offset: b.offset },
         );
       }
       for (const t of currentAnalysis.tells.slice(0, 10)) {
@@ -1083,7 +1080,7 @@ function renderResults() {
           '[' + t.category + '] "' + t.match + '" : ' + t.message,
           t.match,
           stageAKeyForTell(t),
-          { kind: 'tell', match: t.match, suggestion: t.suggestion },
+          { kind: 'tell', match: t.match, suggestion: t.suggestion, offset: t.offset },
         );
       }
       card.appendChild(ul);
@@ -1139,7 +1136,7 @@ function renderResults() {
             const data = await apiApplyStageA({
               text: draftInput.value,
               profile: profileSelect.value,
-              onlyMatch: { kind: 'clarity', match: issue.match, sentence: issue.sentence }
+              onlyMatch: { kind: 'clarity', match: issue.match, sentence: issue.sentence, offset: issue.offset }
             });
             draftInput.value = data.text;
             hasManualFinalEdit = false;

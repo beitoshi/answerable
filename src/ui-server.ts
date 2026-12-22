@@ -11,13 +11,15 @@ import {
   stageAKeyForTell,
 } from './engine.ts';
 import { applyResolutionsWithMap } from './patcher.ts';
+import { resolveLlmConfig } from './llm.ts';
 import type { AnalysisResult, ClaimResolution, LlmProvider, Mode, Profile } from './types.ts';
 import { renderWorkbenchHtml } from './ui-html.ts';
 import {
   loadUserSettings,
   probeOllamaModels,
-  sanitizeSettingsForUi,
+  sanitizeEffectiveEngineForUi,
   saveUserSettings,
+  validateLocalOllamaUrl,
 } from './user-settings.ts';
 import { applySingleStageAFix } from './vale-core.ts';
 import { applyQuickToneFixes, runTellScan } from './vale-runner.ts';
@@ -162,7 +164,7 @@ export async function handleUiRequest(req: IncomingMessage, res: ServerResponse)
     }
 
     if (method === 'GET' && pathname === '/api/settings') {
-      sendJson(res, 200, sanitizeSettingsForUi(loadUserSettings()));
+      sendJson(res, 200, sanitizeEffectiveEngineForUi(resolveLlmConfig(), loadUserSettings()));
       return;
     }
 
@@ -174,7 +176,7 @@ export async function handleUiRequest(req: IncomingMessage, res: ServerResponse)
         apiKey?: string;
       }>(req);
       const saved = saveUserSettings(body);
-      sendJson(res, 200, sanitizeSettingsForUi(saved));
+      sendJson(res, 200, sanitizeEffectiveEngineForUi(resolveLlmConfig(), saved));
       return;
     }
 
@@ -184,8 +186,13 @@ export async function handleUiRequest(req: IncomingMessage, res: ServerResponse)
       if (queryIndex !== -1) {
         const params = new URLSearchParams(url.slice(queryIndex + 1));
         const requested = params.get('baseUrl');
-        if (requested && /^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?/i.test(requested)) {
-          baseUrl = requested;
+        if (requested !== null) {
+          const check = validateLocalOllamaUrl(requested);
+          if (!check.valid) {
+            sendJson(res, 400, { error: check.error ?? 'Invalid Ollama base URL' });
+            return;
+          }
+          baseUrl = check.normalized!;
         }
       }
       const result = await probeOllamaModels(baseUrl);
@@ -209,7 +216,7 @@ export async function handleUiRequest(req: IncomingMessage, res: ServerResponse)
         config,
         dismissedStageA: body.dismissedStageA ?? [],
       });
-      const engineInfo = sanitizeSettingsForUi(loadUserSettings());
+      const engineInfo = sanitizeEffectiveEngineForUi(resolveLlmConfig(), loadUserSettings());
       sendJson(res, 200, { ...analysis, engineInfo });
       return;
     }
@@ -224,6 +231,7 @@ export async function handleUiRequest(req: IncomingMessage, res: ServerResponse)
           match: string;
           sentence?: string;
           suggestion?: string;
+          offset?: number;
         };
       }>(req);
       const text = body.text ?? '';
@@ -275,7 +283,12 @@ export async function handleUiRequest(req: IncomingMessage, res: ServerResponse)
 
     sendJson(res, 404, { error: 'Not found' });
   } catch (err) {
-    sendJson(res, 400, { error: err instanceof Error ? err.message : 'Bad request' });
+    const rawMsg = err instanceof Error ? err.message : 'Bad request';
+    const isClientSafe =
+      rawMsg === 'Invalid JSON' ||
+      rawMsg === 'Request body too large' ||
+      rawMsg.includes('Ollama base URL');
+    sendJson(res, 400, { error: isClientSafe ? rawMsg : 'Bad request' });
   }
 }
 

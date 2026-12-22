@@ -211,7 +211,9 @@ test('ui-server enforces Host/Origin security checks, serves /web assets with CS
       assert.ok(res.body.includes('prefers-reduced-motion'), 'Expected reduced motion support');
     }
     if (asset === '/web/app.js') {
-      assert.ok(res.body.includes('answerable-workbench-draft-v1'), 'Expected localStorage draft persistence key');
+      assert.ok(res.body.includes('answerable-workbench-draft-v1'), 'Expected draft persistence key');
+      assert.ok(res.body.includes('sessionStorage.setItem'), 'Expected tab-scoped sessionStorage persistence');
+      assert.equal(res.body.includes('groundTruth: gt'), false, 'Must not persist confidential groundTruth');
       assert.ok(res.body.includes('SAMPLE_ADVISORY'), 'Expected synthetic security advisory sample');
       assert.ok(res.body.includes('Ran PoC myself'), 'Expected 1-click attestation chips');
       assert.ok(res.body.includes('pass_defended'), 'Expected 3-state gate badge handling');
@@ -279,4 +281,21 @@ test('ui-server enforces Host/Origin security checks, serves /web assets with CS
   const gtData = JSON.parse(gtRes.body) as { groundTruthUsed: boolean; claims: Array<{ groundTruthMismatch?: boolean }> };
   assert.equal(gtData.groundTruthUsed, true);
   assert.equal(gtData.claims[0]?.groundTruthMismatch, true);
+
+  // SSRF guards on /api/settings and /api/ollama/models
+  const badOllamaQuery = await invoke(
+    'GET',
+    '/api/ollama/models?baseUrl=' + encodeURIComponent('http://127.0.0.1@169.254.169.254'),
+    undefined,
+    { host: '127.0.0.1:4321' },
+  );
+  assert.equal(badOllamaQuery.status, 400);
+
+  const badSettings = await invoke(
+    'POST',
+    '/api/settings',
+    { provider: 'ollama', baseUrl: 'https://remote-host.example.com' },
+    { host: '127.0.0.1:4321' },
+  );
+  assert.equal(badSettings.status, 400);
 });

@@ -203,6 +203,23 @@ function hasCommitHash(text: string): boolean {
   return matches.some((token) => /[0-9]/.test(token) && /[a-f]/i.test(token));
 }
 
+function hasFileLineRef(text: string): boolean {
+  for (const m of text.matchAll(/\S+/g)) {
+    const token = m[0].replace(/^[`"'(\[]+/, '').replace(/[`"'),.;!?\]}]+$/, '');
+    const colonIdx = token.lastIndexOf(':');
+    if (colonIdx <= 2 || colonIdx === token.length - 1) continue;
+    const linePart = token.slice(colonIdx + 1);
+    if (!/^\d+$/.test(linePart)) continue;
+    const filePart = token.slice(0, colonIdx);
+    const dotIdx = filePart.lastIndexOf('.');
+    if (dotIdx <= 0 || dotIdx === filePart.length - 1) continue;
+    const ext = filePart.slice(dotIdx + 1);
+    if (!/^[a-z0-9]{1,8}$/i.test(ext)) continue;
+    if (/^[a-z0-9_./-]+$/i.test(filePart)) return true;
+  }
+  return false;
+}
+
 function checkGroundTruthEntities(
   sentence: string,
   evidence?: string,
@@ -266,14 +283,18 @@ function checkGroundTruthEntities(
     }
   }
 
-  // 5. Repo file paths (e.g. runtime/compiler/bean_check.vim)
-  for (const m of sentence.matchAll(/\b(?:[a-z0-9_.-]+\/)+[a-z0-9_.-]+\.[a-z0-9]{1,8}\b/gi)) {
-    const rawFile = m[0].replace(/[.,;:!?)'"]+$/, '');
+  // 5. Repo file paths (e.g. runtime/compiler/bean_check.vim) using linear-time tokenization
+  for (const m of sentence.matchAll(/\S+/g)) {
+    const rawFile = m[0].replace(/^[`"'(\[]+/, '').replace(/[`"'),.;:!?\]}]+$/, '');
+    if (!rawFile.includes('/') || rawFile.startsWith('/') || rawFile.includes('://')) continue;
+    const segments = rawFile.split('/');
+    if (segments.length < 2 || segments.length > 13) continue;
+    if (!segments.every((seg) => seg.length > 0 && /^[a-z0-9_.-]+$/i.test(seg))) continue;
+    if (!/\.[a-z0-9]{1,8}$/i.test(segments[segments.length - 1])) continue;
     const lowerFile = rawFile.toLowerCase();
     if (matchedEndpointKeys.has(lowerFile)) continue;
     if (lowerEv.includes(lowerFile)) continue;
-    const parts = lowerFile.split('/');
-    if (parts.length >= 2 && lowerEv.includes(parts.slice(-2).join('/'))) continue;
+    if (lowerEv.includes(segments.slice(-2).join('/').toLowerCase())) continue;
     addMissing(rawFile);
   }
 
@@ -320,7 +341,8 @@ export function extractDeterministicClaims(
     const hasVerifiableCitation =
       profile === 'finding' &&
       (/\b(?:present\s+since|not\s+been\s+changed\s+since|unchanged\s+since|introduced\s+in)\s+(?:19|20)\d{2}\b/i.test(normalized) ||
-        /\b(?:around\s+)?lines?\s+\d+(?:\s*[-–]\s*\d+)?\b|[a-z0-9_/-]+\.[a-z0-9]+:\d+\b/i.test(normalized) ||
+        /\b(?:around\s+)?lines?\s+\d+(?:\s*[-–]\s*\d+)?\b/i.test(normalized) ||
+        hasFileLineRef(normalized) ||
         hasCommitHash(normalized) ||
         /\bunlike\s+(?:the\s+)?other\b/i.test(normalized));
     const hasFindingRemediation =
