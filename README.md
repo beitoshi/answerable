@@ -10,7 +10,7 @@
 
 Answerable sits between an AI-assisted draft and the moment you paste, publish, or merge it. It checks two things: does the prose sound like a person wrote it, and can you back up every high-stakes claim in your own words?
 
-[Try Online](https://beitoshi.github.io/answerable/) · [Workbench in Action](#workbench-in-action) · [How It Works](#how-it-works) · [Architecture](#architecture) · [Quick Start](#quick-start) · [Walkthroughs](#walkthroughs--docs) · [Product Spec](SPEC.md) · [Contributing](CONTRIBUTING.md)
+[Try Online](https://beitoshi.github.io/answerable/) · [Workbench in Action](#workbench-in-action) · [How It Works](#how-it-works) · [Benchmark Scorecard](#benchmark-scorecard) · [Quick Start](#quick-start) · [Walkthroughs](#walkthroughs--docs) · [Product Spec](SPEC.md) · [Contributing](CONTRIBUTING.md)
 
 > **Try it now (no install):** Open **[beitoshi.github.io/answerable](https://beitoshi.github.io/answerable/)**. All scanning, bloat cutting, claim defense, and Word export run 100% in your browser with zero draft text uploaded.
 
@@ -24,12 +24,12 @@ Answerable sits between an AI-assisted draft and the moment you paste, publish, 
   <img alt="Answerable Paste-to-Report Workbench scanning an AI-drafted pentest finding" src="assets/workbench-light.png" width="100%">
 </picture>
 
-The Paste-to-Report Workbench highlights flagged claims in your raw AI draft alongside Stage A tone/bloat cleanup (`Fix All`, per-item `Use` / `Cut`, and `Dismiss`). It also includes an optional **Ground Truth** drawer (`git diff`, Burp/curl logs, PoC output) and Stage B 3-mode claim cards (`Edit sentence`, `Keep as-is` with 1-click attestation chips, or `Cut sentence`). Changes appear live in the final output and stay blocked from **Copy for Word** until the ship gate passes.
+The Paste-to-Report Workbench highlights flagged claims inline alongside Stage A tone/bloat cleanup (`Fix All`, per-item `Use` / `Cut`, `Dismiss`, and `Undo`), an advisory **Clarity & Conciseness** bar, and a collapsible **Ground Truth** drawer (`git diff`, Burp/curl logs, PoC output). Stage B claim cards support `Edit sentence` (multiline), `Keep as-is` (with 1-click attestation chips), or `Cut sentence`. Changes appear live in Final Output and stay locked from **Copy for Word** until the Ship Gate passes.
 
 <details>
-  <summary><strong>See Diff View and Ship Gate PASS (174 to 52 words, 70% shorter)</strong></summary>
+  <summary><strong>See Review Changes modal (two-tier Myers word diff)</strong></summary>
   <br>
-  <img alt="Answerable Diff View and Ship Gate PASS showing red and green word diff and Copy for Word enabled" src="assets/workbench-diff.png" width="100%">
+  <img alt="Answerable Review Changes modal showing inline red and green word diff with Changes only toggle and Close button" src="assets/workbench-diff.png" width="100%">
 </details>
 
 ---
@@ -46,10 +46,10 @@ Every draft moves through a two-stage **Flag, Defend, Ship** loop so mechanical 
 
 | Stage | What it checks | Output / Human action |
 | --- | --- | --- |
-| 1. Parse & Scope | Masks fenced code blocks, inline code, URLs, HTML tags, frontmatter, and blockquotes; reads non-Answerable advisory HTML comments in `finding` mode | Clean prose map with exact character offsets for highlighting and patching |
-| 2. Stage A: Tells & Bloat | Runs Vale-style YAML rules (`ai-tells`, `ai-tells-commits`) and textbook padding rules (`bloat`) | Fix all, apply per-item swaps/cuts, or dismiss false positives with undo |
-| 3. Stage B: Flag & Defend | Extracts unattributed metrics, CVEs, severity/CVSS scores, shell/RCE impact claims, human attestations, commit hashes, line numbers, and entities missing from pasted Ground Truth (`git diff`, Burp/curl logs, PoC output) | Answer each card via `Edit sentence`, `Keep as-is` (with 1-click attestation chips or optional note), or `Cut sentence` |
-| 4. Ship Gate | Re-scans patched output for remaining tells, bloat, unresolved claims, and profile-specific grounded details | 3-state verdict (`PASS (Defended)`, `PASS (N unverified waivers)`, or `FAIL`); unlocks `Copy for Word` / `Copy Markdown` or emits a `sha256` receipt |
+| 1. Parse & Scope | Linear-time `maskNonProse` masks LF/CRLF frontmatter, top-level and indented code fences, inline code, link destinations, URLs, HTML tags, comments, and blockquotes; normalizes curly apostrophes (`U+2019`) and reads advisory HTML comments in `finding` mode | Clean prose map with 1:1 character offsets for safe span-based patching |
+| 2. Stage A: Tells & Bloat | Runs 15 Vale-style YAML rules (`ai-tells`, `ai-tells-commits`, `bloat`), plus advisory `clarity-core` checks (run-ons, dense paragraphs, abstract fog, redundant echoes) | Offset-based `Fix All`, per-item swaps/cuts, `Dismiss`, and `Undo` without touching code blocks, Burp traces, or URLs |
+| 3. Stage B: Flag & Defend | Extracts unattributed metrics, CVEs, CVSS 3.1 vector-vs-score math mismatches, shell/RCE impact claims, vague citations, attestations, commit/line references, and entities missing from Ground Truth (`git diff`, Burp/curl logs, PoC output) | Answer each card via `Edit sentence`, `Keep as-is` (attestation chips or optional note), or `Cut sentence`; Priority 1 mismatches are never capped |
+| 4. Ship Gate | Re-scans patched output for tells, bloat, injected claims, unresolved items, and profile-specific grounded details | 3-state verdict (`PASS (Defended)`, `PASS (N unverified waivers)`, or `FAIL`); unlocks **Copy for Word** (GFM tables, protected SQL wildcards, `<ol start="N">`, nested lists, links, blockquotes) or **Copy Markdown** |
 
 **Example:** An AI-drafted PR claims *"reduces p95 latency by 40%"* with no benchmark in the diff. Answerable flags it, asks for the source, and updates the draft with your real number (*"p95 dropped from 420ms to 310ms in a 500 rps staging run"*). See the [PR diff walkthrough](examples/pr-walkthrough.md) and the [pentest finding walkthrough](examples/finding-walkthrough.md).
 
@@ -69,20 +69,36 @@ One zero-dependency core powers every surface. Pure TypeScript `*-core.ts` modul
 
 | Profile | Grounded specifics required to pass |
 | --- | --- |
-| `finding` | Verified target/asset (endpoint, CVE, file/tool) plus concrete PoC or reproduction evidence |
+| `finding` | Verified target/asset (endpoint, CVE, file, IP/host, AD/cloud resource) plus concrete PoC, tool, code block, or reproduction evidence |
 | `pr` | Concrete diff scope, test or benchmark evidence, or deployment caveat |
-| `adr` | Explicit tradeoff, constraint, or rejected alternative |
-| `doc`, `memo`, `email` | Concrete example, constraint, or clear owner stance |
-| `commit` | Concrete change scope without commit-fluff adjectives |
+| `adr` | Explicit rejected alternative, tradeoff, or concrete technical constraint |
+| `doc`, `memo` | Concrete example, code snippet, metric, or owner stance |
+| `email` | Concrete date/time, channel, link, or action item |
+| `commit` | Conventional scope, file/symbol reference, or issue ref without fluff |
 
 ### Privacy & Security
 
 | Surface | Guarantee |
 | --- | --- |
 | GitHub Pages demo | 100% client-side execution in the browser; zero draft text leaves your machine |
-| Local workbench (`npm run ui`) | Binds strictly to `127.0.0.1` with `Host`, `Origin`, CSP, and `nosniff` checks |
-| Optional LLM keys | Stored locally in `~/.config/answerable/config.json` (mode `0600`) and never sent to the UI |
-| Defense receipts | Store only `sha256` hashes and claim statuses, never raw answers |
+| Local workbench (`npm run ui`) | Binds strictly to `127.0.0.1` with strict CSP (no `'unsafe-inline'`), `Host`/`Origin`, `nosniff`, and `no-referrer` headers |
+| Browser storage | Draft auto-save uses tab-scoped `sessionStorage`; confidential `groundTruth` stays strictly in memory |
+| Optional LLM keys | Ambient cloud API keys never override offline mode. Keys live in `~/.config/answerable/config.json` (mode `0600`) with strict loopback Ollama URL validation, a **Clear Key** button, and Gemini `x-goog-api-key` headers |
+| Defense receipts | Normalized POSIX relative path keys storing only `sha256` hashes and claim statuses, never raw answers |
+
+---
+
+## Benchmark Scorecard
+
+Run `npm run benchmark` (or `npm run benchmark -- --json`) to evaluate all 5 pillars against the labeled corpus under `test/corpus/`:
+
+| Pillar | Metric | Result | Target |
+| --- | --- | --- | --- |
+| 1. Tell & Bloat | Human FP rate / AI-slop recall / F1 | **0.0%** (0/12) / **100.0%** (8/8) / **100.0%** | 0% FP, >=90% recall |
+| 2. Clarity & Facts | F1 / Fact retention | **100.0%** (TP=5, FP=0, FN=0) / **100.0%** (3/3) | >=85% F1, 100% facts |
+| 3. Ground Truth | Hallucination catch / False alarm | **100.0%** (6/6) / **0.0%** (0/4) | >=90% catch, <=5% FA |
+| 4. Adversarial Evasion | Claim catch / Clean-prose false tells | **100.0%** (6/6) / **0.0%** (0/6) | >=85% catch, 0% FT |
+| 5. Latency & Scale | Corpus / 500w / 2000w / 10000w p95 | **23.7 ms** / **3.5 ms** / **4.5 ms** / **23.9 ms** | <150 ms (2k), <500 ms (10k) |
 
 ---
 
@@ -90,7 +106,7 @@ One zero-dependency core powers every surface. Pure TypeScript `*-core.ts` modul
 
 ### Online (zero install)
 
-Open [beitoshi.github.io/answerable](https://beitoshi.github.io/answerable/), load a sample or paste your AI draft, and run a scan directly in the browser.
+Open [beitoshi.github.io/answerable](https://beitoshi.github.io/answerable/), load a sample or paste your AI draft, and scan directly in the browser.
 
 ### Local Workbench (100% offline, Node.js >= 22.6)
 
@@ -98,7 +114,7 @@ Open [beitoshi.github.io/answerable](https://beitoshi.github.io/answerable/), lo
 npm run ui
 ```
 
-Open `http://127.0.0.1:4321` for the local workbench with optional Ollama or BYO cloud LLM settings.
+Open `http://127.0.0.1:4321` for the local workbench with optional local Ollama or explicit BYO cloud LLM settings.
 
 ### CLI & CI Commands
 
@@ -106,20 +122,21 @@ Open `http://127.0.0.1:4321` for the local workbench with optional Ollama or BYO
 # Cross-platform clipboard workflow (macOS, Linux, Windows): read -> Stage A/B -> write clean text back
 node bin/answerable.js paste --profile finding
 
-# Check a Markdown file locally (cross-check against a git diff or raw PoC log)
+# Check a Markdown file locally (cross-check against a git diff, diff file, or raw PoC log)
 node bin/answerable.js check draft.md --profile pr --diff origin/main..HEAD
+node bin/answerable.js check draft.md --profile pr --diff-file pr.diff
 node bin/answerable.js check finding.md --profile finding --ground-truth poc.log
 
-# Non-interactive CI gate or JSON output for editor/agent integrations
-node bin/answerable.js check draft.md --ci
-node bin/answerable.js check draft.md --json
+# Pipe from stdin and run strict CI gate with machine-readable JSON verdict
+gh pr view --json body -q .body | node bin/answerable.js check - --profile pr --ci --json
 
-# Run tests and rebuild the static GitHub Pages bundle
+# Run tests, 5-pillar benchmark scorecard, and rebuild the static GitHub Pages bundle
 npm test
+npm run benchmark
 npm run build:pages
 ```
 
-**LLM modes:** Deterministic offline rules run by default. For LLM-assisted claim extraction locally, configure local Ollama or a BYO key (OpenAI, Anthropic, Gemini) in the workbench Settings drawer or via `ANSWERABLE_LLM=ollama` / `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `GEMINI_API_KEY`.
+**LLM modes:** Deterministic offline rules always run by default, even when `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or `GEMINI_API_KEY` exist in your shell. To opt in explicitly, configure Ollama or a BYO key in the Settings drawer or set `ANSWERABLE_LLM=ollama|openai|anthropic|gemini`.
 
 ### Agent Skill (Coding Agents)
 
@@ -143,9 +160,9 @@ Copy or symlink `skills/answerable` into `~/.gemini/antigravity/skills/answerabl
 | Phase | Status & Focus |
 | --- | --- |
 | 1. Agent Skill | Shipped: [skills/answerable/SKILL.md](skills/answerable/SKILL.md) two-stage defend loop for coding agents |
-| 2. Core engine, CLI & web workbench | Shipped: native YAML rules, cross-platform `check` / `paste` CLI, Ground Truth cross-checking (`--diff` / `--ground-truth`), 3-state Ship Gate, receipts, `localhost` UI, and 100% client-side GitHub Pages app |
-| 3. VS Code extension | Planned: inline LSP diagnostics and defend side panel over CLI JSON output |
-| 4. v2 expansion | Planned: browser extension and Google Docs/Notion support |
+| 2. Core engine, CLI & web workbench | Shipped: 15 YAML rules, clarity checks, linear-time masking, offset-based patching, Ground Truth + CVSS 3.1 math, `--ci --json`, Word export with tables, Review Changes Myers diff modal, WCAG 2.2 AA workbench, and 5-pillar benchmark CI |
+| 3. Packaging & GitHub Action | Next: `npx answerable` npm package release, reusable PR-audit Action, and `commit-msg` hook |
+| 4. Editor & doc integrations | Planned: VS Code inline LSP diagnostics and browser extension for Google Docs/Notion |
 
 ## License
 

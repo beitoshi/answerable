@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
   <title>Answerable | Local Workbench</title>
   <link rel="icon" type="image/svg+xml" href="./assets/icon.svg?v=2">
   <link rel="stylesheet" href="./web/styles.css">
@@ -90,7 +91,7 @@
       <div class="final-section">
         <div class="panel-header">
           <div class="section-title-group">
-            <h3 class="panel-title" style="font-size:14px;">3. Final Output (Ready for Word)</h3>
+            <h3 class="panel-title panel-title-sm">3. Final Output (Ready for Word)</h3>
             <span class="meta" id="finalStats"></span>
           </div>
           <button id="reviewDiffBtn" type="button" aria-haspopup="dialog" aria-controls="diffModal" disabled title="Apply a quick fix or edit a claim to review changes">Review Diff</button>
@@ -122,7 +123,7 @@
         <button id="closeSettingsBtn" type="button" aria-label="Close settings">Close</button>
       </div>
       <div id="localSettingsForm">
-        <p class="meta" style="margin:0;">Settings are stored locally in <code>~/.config/answerable/config.json</code> (mode 0600). Confidential pentest findings should stay on Offline or Local Ollama.</p>
+        <p class="meta meta-compact">Settings are stored locally in <code>~/.config/answerable/config.json</code> (mode 0600). Confidential pentest findings should stay on Offline or Local Ollama.</p>
 
         <label class="field-label" for="settingProvider">Provider</label>
         <select id="settingProvider">
@@ -168,7 +169,7 @@
         <div class="privacy-callout">
           <strong>100% Local (In-Browser):</strong> This web demo runs all scanning, bloat cutting, claim checks, and Word export entirely inside your browser. Zero draft text is uploaded to any server.
         </div>
-        <p class="meta" style="margin:0;">
+        <p class="meta meta-compact">
           Want local Ollama, BYO cloud LLM keys, CLI checks, or CI gating? Run <code>npm run ui</code> or <code>node bin/answerable.js check</code> from the <a href="https://github.com/beitoshi/answerable" target="_blank" rel="noopener noreferrer">Answerable repository</a>.
         </p>
       </div>
