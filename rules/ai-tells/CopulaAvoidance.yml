@@ -4,8 +4,14 @@ ignorecase: true
 level: warning
 swap:
   serves as a: is a
+  serves as an: is an
+  serves as the: is the
   stands as a: is a
   acts as a: is a
+  acts as an: is an
   represents a: is a
   functions as a: is a
+  functions as an: is an
+  function as a: are a
   boasts a: has a
+  boasts an: has an

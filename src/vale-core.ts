@@ -173,6 +173,7 @@ function compileTokenRegex(token: string, rule: ValeRule, rawMode = false): RegE
 function categoryForRule(ruleName: string): TellMatch['category'] {
   const lower = ruleName.toLowerCase();
   if (lower.includes('contrast') || lower.includes('formula')) return 'formula';
+  if (lower.includes('vocabulary')) return 'vocabulary';
   if (
     lower.includes('filler') ||
     lower.includes('transition') ||
@@ -354,8 +355,19 @@ export function scanTellsWithRules(
     }
   }
 
-  matches.sort((a, b) => a.offset - b.offset);
-  return matches;
+  // Deduplicate overlapping matches from the same rule, keeping the longest span (e.g. "delve into" suppresses "delve").
+  matches.sort((a, b) => a.offset - b.offset || b.length - a.length);
+  const deduped: TellMatch[] = [];
+  for (const m of matches) {
+    const overlapsSameRule = deduped.some(
+      (prev) =>
+        prev.rule === m.rule &&
+        m.offset < prev.offset + prev.length &&
+        m.offset + m.length > prev.offset,
+    );
+    if (!overlapsSameRule) deduped.push(m);
+  }
+  return deduped;
 }
 
 const NON_BREAKING_ABBREV_RE = /(?:^|[\s(])(?:e\.g|i\.e|vs|etc|fig|ref|dr|mr|ms|prof|no|sec|ch)$/i;
@@ -438,8 +450,19 @@ export function scanBloatWithRules(text: string, rules: ValeRule[]): BloatMatch[
     }
   }
 
-  matches.sort((a, b) => a.offset - b.offset);
-  return matches;
+  // Deduplicate overlapping matches from the same rule, keeping the longest span (e.g. "delve into" suppresses "delve").
+  matches.sort((a, b) => a.offset - b.offset || b.length - a.length);
+  const deduped: TellMatch[] = [];
+  for (const m of matches) {
+    const overlapsSameRule = deduped.some(
+      (prev) =>
+        prev.rule === m.rule &&
+        m.offset < prev.offset + prev.length &&
+        m.offset + m.length > prev.offset,
+    );
+    if (!overlapsSameRule) deduped.push(m);
+  }
+  return deduped;
 }
 
 function escapeRegex(str: string): string {
@@ -455,8 +478,11 @@ function smartBoundaryRegex(phrase: string, flags: string): RegExp {
 
 const HEDGING_REPLACEMENTS: Record<string, string> = {
   'could potentially': 'could',
+  'could possibly': 'could',
   'may possibly': 'may',
+  'may potentially': 'may',
   'might be able to': 'might',
+  'might potentially': 'might',
 };
 
 interface TextEdit {

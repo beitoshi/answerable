@@ -5,6 +5,9 @@ level: warning
 tokens:
   - "listed in the owasp top 10"
   - "is a critical [^.!?\n]{1,40} vulnerability [^.!?\n]{0,60} that occurs when"
+  - "(?:is a|are an) [^.!?\n]{0,40}(?:web )?(?:security |application )?vulnerability [^.!?\n]{0,60}(?:that |which )?(?:allows|occurs)"
+  - "(?:is an|are an) open,? industry-standard rfc \\d+ method"
+  - "occurs when untrusted user input is"
   - "defense-in-depth security posture"
   - "security awareness training"
   - "quarterly penetration tests"

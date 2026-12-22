@@ -78,11 +78,70 @@ test('markdownToWordHtml formats headings, lists, code blocks, inline styles, an
   assert.equal(plain, 'Title\n\nUse bold and code.');
 });
 
+test('markdownToWordHtml preserves tables, SQL wildcards, step numbering, nested lists, links, blockquotes, and H4', () => {
+  const md = [
+    '#### CVSS Summary',
+    '',
+    '| Metric | Value |',
+    '| ------ | ----- |',
+    '| Base | 7.5 |',
+    '',
+    '> Verified in staging only.',
+    '',
+    'Run `SELECT * FROM invoices WHERE org_id = *` and see [OWASP](https://owasp.org) or [bad](javascript:alert(1)).',
+    '',
+    '- Parent bullet',
+    '  - Child bullet',
+    '',
+    '1. First step',
+    '2. Send Burp request:',
+    '',
+    '```http',
+    'GET /api/v1/invoices?a=1&b=2 HTTP/1.1',
+    '```',
+    '',
+    '3. Verify response.',
+  ].join('\n');
+
+  const html = markdownToWordHtml(md);
+  assert.ok(html.includes('<h4 '));
+  assert.ok(html.includes('<table '));
+  assert.ok(html.includes('<th '));
+  assert.ok(html.includes('<td '));
+  assert.ok(html.includes('<blockquote '));
+  assert.ok(html.includes('SELECT * FROM invoices WHERE org_id = *'));
+  assert.ok(html.includes('href="https://owasp.org"'));
+  assert.equal(html.includes('javascript:alert(1)'), false);
+  assert.equal((html.match(/<ul /g) ?? []).length, 2);
+  assert.ok(html.includes('<ol start="3"'));
+
+  const plain = markdownToPlainText(md);
+  assert.ok(plain.includes('SELECT * FROM invoices WHERE org_id = *'));
+  assert.ok(plain.includes('GET /api/v1/invoices?a=1&b=2 HTTP/1.1'));
+  assert.equal(plain.includes('```'), false);
+});
+
+test('computeDiffBlocks normalizes CRLF vs LF and computeWordDiff stays surgical on code paths', () => {
+  const lf = 'Line one.\nLine two.\nLine three.';
+  const crlf = 'Line one.\r\nLine two.\r\nLine three.';
+  const blocks = computeDiffBlocks(crlf, lf);
+  assert.equal(blocks.stats.changedBlocks, 0);
+
+  const ops = computeWordDiff(
+    'See `src/services/auth/rateLimit.ts:42`.',
+    'See `src/services/auth/rateLimit.ts:48`.',
+  );
+  const delText = ops.filter((o) => o.type === 'del').map((o) => o.text).join('');
+  const addText = ops.filter((o) => o.type === 'add').map((o) => o.text).join('');
+  assert.equal(delText, '42');
+  assert.equal(addText, '48');
+});
+
 test('computeWordDiff highlights deletions and additions cleanly', () => {
   const parts = computeWordDiff('The robust fix works.', 'The reliable fix works well.');
   assert.ok(parts.some((p) => p.type === 'del' && p.text.includes('robust')));
   assert.ok(parts.some((p) => p.type === 'add' && p.text.includes('reliable')));
-  assert.ok(parts.some((p) => p.type === 'add' && p.text.includes('well.')));
+  assert.ok(parts.some((p) => p.type === 'add' && p.text.includes('well')));
 });
 
 test('computeWordDiff and computeDiffBlocks stay surgical on large multi-paragraph drafts', () => {

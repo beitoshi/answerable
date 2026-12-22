@@ -3,11 +3,11 @@ message: "Avoid contrastive AI formula '%s'; state the concrete change directly.
 ignorecase: true
 level: warning
 tokens:
-  - "it's not just [^.!?\n]{1,60}, it's"
+  - "(?:it's|it is) not just [^.!?\n]{1,60}, (?:it's|it is)"
   - "not just [^.!?\n]{1,60} but (?:also )?a"
   - "not only [^.!?\n]{1,60}, but also"
   - "more than just [^.!?\n]{1,40}"
-  - "doesn't (?:just|merely|simply) [^.!?\n]{1,60}(?:,|;|—)\\s*it"
-  - "isn't (?:just|merely|simply) [^.!?\n]{1,60}(?:,|;|—)\\s*it"
+  - "(?:doesn't|does not) (?:just|merely|simply) [^.!?\n]{1,60}(?:,|;|—)\\s*it"
+  - "(?:isn't|is not) (?:just|merely|simply) [^.!?\n]{1,60}(?:,|;|—)\\s*it"
   - "not just [^.!?\n]{1,60};\\s*it"
   - "less about [^.!?\n]{1,40} and more about"

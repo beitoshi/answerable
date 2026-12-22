@@ -4,8 +4,15 @@ ignorecase: true
 level: warning
 tokens:
   - "could potentially"
+  - "could possibly"
   - "may possibly"
+  - "may potentially"
   - "might be able to"
+  - "might potentially"
+  - "may allow an attacker to"
+  - "it may be possible for"
+  - "in certain scenarios"
+  - "under certain conditions"
   - "it was observed that"
   - "it can be seen that"
   - "there is a possibility that"

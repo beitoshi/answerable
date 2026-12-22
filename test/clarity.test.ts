@@ -85,3 +85,30 @@ test('runClarityScan computes accurate clarity metrics', () => {
   assert.equal(report.metrics.longestSentenceText, 'This second sentence has exactly seven words.');
   assert.ok(report.metrics.readingTimeSeconds >= 5);
 });
+
+test('runClarityScan scans bullet lists while sparing terse timelines, abbreviations, and parallel contrasts', () => {
+  const verboseBullets = [
+    '- When the gateway receives an incoming request from an external client without a valid session token, it forwards the payload directly to the billing worker, which processes the record without verifying tenant ownership, thereby exposing private customer invoices to unauthorized callers.',
+    '- The service facilitates the modernization, consolidation, and standardization of the pipeline.',
+  ].join('\n');
+  const bulletReport = runClarityScan(verboseBullets);
+  assert.ok(bulletReport.issues.some((i) => i.rule === 'clarity.RunOnSentence'));
+  assert.ok(bulletReport.issues.some((i) => i.rule === 'clarity.AbstractFog'));
+  assert.equal(bulletReport.issues.some((i) => i.rule === 'clarity.DenseParagraph'), false);
+
+  const terseTimeline =
+    'At 14:02 UTC alerts fired. We paged on-call. DB CPU spiked. We killed query 441. Cache warmed cleanly. Service recovered at 14:09 UTC.';
+  assert.equal(runClarityScan(terseTimeline).issues.length, 0);
+
+  const abbrevs = 'See Fig. 2 and Ref. 4 by Dr. Smith for the U.S. standard benchmark.';
+  assert.equal(runClarityScan(abbrevs).metrics.sentenceCount, 1);
+
+  const parallel =
+    'On primary nodes, read latency spiked during cache eviction and triggered circuit breakers for checkout traffic. ' +
+    'On replica nodes, read latency spiked during cache eviction and triggered circuit breakers for checkout traffic.';
+  assert.equal(runClarityScan(parallel).issues.some((i) => i.rule === 'clarity.RedundantEcho'), false);
+
+  const systemsNouns =
+    'Postgres performs transaction isolation, log compaction, and crash recovery. The proxy provides session persistence, response compression, and quota enforcement.';
+  assert.equal(runClarityScan(systemsNouns).issues.some((i) => i.rule === 'clarity.AbstractFog'), false);
+});
