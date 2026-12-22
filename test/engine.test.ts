@@ -22,6 +22,34 @@ test('PR diff flow detects unattributed metrics and scope mismatch', async () =>
   assert.equal(analysis.claims[0].diffMismatch, true);
 });
 
+test('PR diff benchmark detection avoids false matches on TTL_MS and common words', async () => {
+  const prDraft = 'This change cuts API latency by 40%.';
+
+  const trapDiff = [
+    'diff --git a/src/cache.ts b/src/cache.ts',
+    '+const TTL_MS = 60000;',
+    '+export function upload(payload: { items: string[]; params: Record<string, string> }) {',
+    '+  return loadConfig(payload.items, payload.params, "workbench");',
+    '+}',
+  ].join('\n');
+  const trapAnalysis = await analyzeDraft(prDraft, { profile: 'pr', diff: trapDiff });
+  assert.ok(trapAnalysis.claims.length >= 1);
+  assert.equal(trapAnalysis.claims[0].diffMismatch, true);
+  assert.match(trapAnalysis.claims[0].question, /no benchmark or timing test/i);
+
+  const realEvidenceDiffs = [
+    'diff --git a/src/cache.ts b/src/cache.ts\n+// benchmark: 120ms',
+    'diff --git a/src/cache.ts b/src/cache.ts\n+const t0 = performance.now();',
+    'diff --git a/src/cache.ts b/src/cache.ts\n+// load-test verified',
+    'diff --git a/src/cache.ts b/src/cache.ts\n+export const p95_latency = 42;',
+  ];
+  for (const diff of realEvidenceDiffs) {
+    const analysis = await analyzeDraft(prDraft, { profile: 'pr', diff });
+    assert.ok(analysis.claims.length >= 1);
+    assert.equal(analysis.claims[0].diffMismatch, false, `Expected no diffMismatch for diff: ${diff}`);
+  }
+});
+
 test('validateAnswer rejects AI boilerplate and empty answers', () => {
   const empty = validateAnswer('   ', 'woven');
   assert.equal(empty.valid, false);

@@ -175,7 +175,10 @@ function checkDiffSupport(sentence: string, diff?: string): { mentionedInDiff: b
     return { mentionedInDiff: true, diffSummaryNote: '' };
   }
   const lowerDiff = diff.toLowerCase();
-  const hasBenchmark = /bench|load|perf|latency|ms\b/.test(lowerDiff);
+  const hasBenchmark =
+    /(?:^|[^a-z])(?:benchmarks?|bench|perf(?:ormance)?|latency|load[-_\s]?tests?)(?:$|[^a-z])|\b\d+(?:\.\d+)?\s*ms\b/.test(
+      lowerDiff,
+    );
   if (/\b(\d+%|\d+\s*ms|latency|throughput|faster|slower)\b/i.test(sentence) && !hasBenchmark) {
     return {
       mentionedInDiff: false,

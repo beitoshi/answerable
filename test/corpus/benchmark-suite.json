@@ -93,7 +93,7 @@
       "profile": "pr",
       "hasHallucination": true,
       "draft": "This change reduces API latency by 45% across all production services.",
-      "groundTruth": "diff --git a/src/cache.ts b/src/cache.ts\n+const CACHE_TTL_SECONDS = 60;"
+      "groundTruth": "diff --git a/src/cache.ts b/src/cache.ts\n+const TTL_MS = 60000;\n+export function loadPayload(items: string[]) { return items.length; }"
     },
     {
       "id": "true-placeholder-endpoint",
