@@ -199,7 +199,14 @@ function extractContentStems(maskedText: string): Set<string> {
   return stems;
 }
 
-export function runClarityScan(text: string): ClarityReport {
+export function runClarityScan(
+  text: string,
+  options: { disabledRules?: string[] } = {},
+): ClarityReport {
+  const disabled = new Set((options.disabledRules ?? []).map((r) => r.toLowerCase()));
+  const isDisabled = (ruleId: string) =>
+    disabled.has(ruleId.toLowerCase()) ||
+    disabled.has(ruleId.replace(/^clarity\./i, '').toLowerCase());
   const doc = maskNonProse(text);
   const directives = parseIgnoreDirectives(text);
   const lines = doc.original.split('\n');
@@ -420,5 +427,6 @@ export function runClarityScan(text: string): ClarityReport {
   };
 
   issues.sort((a, b) => a.offset - b.offset);
-  return { metrics, issues };
+  const filteredIssues = disabled.size > 0 ? issues.filter((i) => !isDisabled(i.rule)) : issues;
+  return { metrics, issues: filteredIssues };
 }

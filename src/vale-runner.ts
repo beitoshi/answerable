@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AnswerableConfig } from './config.ts';
@@ -24,16 +24,33 @@ export const DEFAULT_AI_TELLS_DIR = join(THIS_DIR, '..', 'rules', 'ai-tells');
 export const DEFAULT_AI_TELLS_COMMITS_DIR = join(THIS_DIR, '..', 'rules', 'ai-tells-commits');
 export const DEFAULT_BLOAT_DIR = join(THIS_DIR, '..', 'rules', 'bloat');
 
+const RULES_DIR_CACHE = new Map<string, { signature: string; rules: ValeRule[] }>();
+
 export function loadRulesFromDir(dirPath: string): ValeRule[] {
   if (!existsSync(dirPath)) return [];
-  const entries = readdirSync(dirPath, { withFileTypes: true });
+  const entries = readdirSync(dirPath, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && (entry.name.endsWith('.yml') || entry.name.endsWith('.yaml')))
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  const sigParts: string[] = [];
+  for (const entry of entries) {
+    const full = join(dirPath, entry.name);
+    const st = statSync(full);
+    sigParts.push(`${entry.name}:${st.size}:${st.mtimeMs}`);
+  }
+  const signature = sigParts.join('|');
+  const cached = RULES_DIR_CACHE.get(dirPath);
+  if (cached && cached.signature === signature) {
+    return cached.rules;
+  }
+
   const rules: ValeRule[] = [];
   for (const entry of entries) {
-    if (!entry.isFile() || (!entry.name.endsWith('.yml') && !entry.name.endsWith('.yaml'))) continue;
     const ruleName = entry.name.replace(/\.(yml|yaml)$/, '');
     const content = readFileSync(join(dirPath, entry.name), 'utf8');
     rules.push(parseValeYaml(content, ruleName));
   }
+  RULES_DIR_CACHE.set(dirPath, { signature, rules });
   return rules;
 }
 

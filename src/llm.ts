@@ -1,5 +1,10 @@
 import type { LlmConfig, LlmProvider } from './types.ts';
-import { loadUserSettings, validateLocalOllamaUrl } from './user-settings.ts';
+import {
+  isCloudLlmDisabled,
+  isCloudProvider,
+  loadUserSettings,
+  validateLocalOllamaUrl,
+} from './user-settings.ts';
 
 export interface LlmCallResult<T> {
   data: T | null;
@@ -22,16 +27,23 @@ export function resolveLlmConfig(override?: Partial<LlmConfig>): LlmConfig {
     ? (rawEnvProvider as LlmProvider)
     : undefined;
   // Never silently escalate 'none' to a cloud provider based on ambient env API keys.
-  const provider: LlmProvider = override?.provider ?? envProvider ?? saved.provider ?? 'none';
+  let provider: LlmProvider = override?.provider ?? envProvider ?? saved.provider ?? 'none';
 
-  // Strictly bind API key to the selected provider so unrelated env keys are never leaked.
+  // Enforce admin cloud-egress lock when ANSWERABLE_DISABLE_CLOUD_LLM is active.
+  if (isCloudLlmDisabled() && isCloudProvider(provider)) {
+    provider = 'none';
+  }
+
+  // Strictly bind API key to the selected provider so keys are never leaked across providers.
   const envKey = envApiKeyForProvider(provider);
-  const savedKey = saved.provider === provider ? saved.apiKey : undefined;
+  const savedKey = isCloudProvider(provider) ? saved.apiKeys?.[provider] : undefined;
 
   return {
     provider,
     model: override?.model ?? (process.env.ANSWERABLE_MODEL || saved.model || undefined),
-    apiKey: override?.apiKey ?? (envKey || savedKey || undefined),
+    apiKey: isCloudProvider(provider)
+      ? (override?.apiKey ?? (envKey || savedKey || undefined))
+      : undefined,
     baseUrl:
       override?.baseUrl ??
       (process.env.OLLAMA_HOST || saved.baseUrl || 'http://127.0.0.1:11434'),

@@ -226,7 +226,7 @@ async function runInteractiveSession(
         let resolution: ResolutionType = 'woven';
         let normalizedAnswer = '';
         for (let attempt = 0; attempt < 2; attempt += 1) {
-          const answer = (await rl.question('  Answer: ')).trim();
+          const answer = (await rl.question('  Rewrite sentence (or [c] cut, [k] <reason> keep): ')).trim();
           resolution = 'woven';
           normalizedAnswer = answer;
           if (answer.toLowerCase() === 'c' || answer.toLowerCase().startsWith('cut')) {
@@ -245,12 +245,22 @@ async function runInteractiveSession(
           claimText: claim.text,
           resolution,
           answer: normalizedAnswer,
+          ...(resolution === 'woven' && normalizedAnswer ? { updatedText: normalizedAnswer } : {}),
         });
       }
     }
 
     const patchedText = applyResolutionsToDraft(text, analysis.claims, resolutions);
-    const report = evaluateShipGate(patchedText, analysis, resolutions, initialTells, initialBloat);
+    const report = evaluateShipGate(
+      patchedText,
+      analysis,
+      resolutions,
+      initialTells,
+      initialBloat,
+      undefined,
+      [],
+      { diff, groundTruth },
+    );
     console.log('\n' + formatGateReport(report));
     if (report.passed) {
       saveReceipt(fileKey, patchedText, profile, resolutions);
@@ -288,9 +298,13 @@ export async function main(argv: string[]): Promise<void> {
     }
     const groundTruth = loadGroundTruthFile(opts.groundTruthPath);
     const result = await runInteractiveSession(raw, opts.profile, opts.mode, 'clipboard', undefined, groundTruth);
-    writeClipboard(result.text);
-    console.log('\nUpdated text copied to clipboard (ready to paste into Word).');
-    if (!result.passed) process.exitCode = 1;
+    if (result.passed) {
+      writeClipboard(result.text);
+      console.log('\nUpdated text copied to clipboard (ready to paste into Word).');
+    } else {
+      console.log('\nShip Gate failed. Clipboard was not overwritten.');
+      process.exitCode = 1;
+    }
     return;
   }
 
