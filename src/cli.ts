@@ -1,9 +1,17 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { stdin as input, stdout as output } from 'node:process';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
+import {
+  formatVerificationReport,
+  sha256Buffer,
+  signAttestation,
+  verifyAttestation,
+  writeSigningKeyPair,
+  type SignedQaAttestation,
+} from './attestation.ts';
 import {
   auditPlatformExport,
   formatEngagementAuditMarkdown,
@@ -40,9 +48,11 @@ function readPackageVersion(): string {
 const HELP_TEXT = `Answerable | Writing coach that won't let you ship text you can't defend.
 
 Usage:
-  answerable check <file|-> [--profile pr|adr|doc|finding|memo|email|commit] [--diff <ref>] [--diff-file <path>] [--ground-truth <file>] [--scope <file.json>] [--quick|--strict] [--ci] [--json]
-  answerable docx <report.docx> [--annotate <out.docx>] [--profile finding] [--ground-truth <file>] [--scope <file.json>] [--quick|--strict] [--ci] [--json]
-  answerable audit <export-file> [--format auto|sysreptor|pwndoc|dradis|plextrac] [--ground-truth <file>] [--scope <file.json>] [--quick|--strict] [--ci] [--json|--sarif|--markdown]
+  answerable check <file|-> [--profile pr|adr|doc|finding|memo|email|commit] [--diff <ref>] [--diff-file <path>] [--ground-truth <file>] [--scope <file.json>] [--quick|--strict] [--ci] [--sign-key <file.key>] [--attestation-out <file.json>] [--signer <name>] [--json]
+  answerable docx <report.docx> [--annotate <out.docx>] [--profile finding] [--ground-truth <file>] [--scope <file.json>] [--quick|--strict] [--ci] [--sign-key <file.key>] [--attestation-out <file.json>] [--signer <name>] [--json]
+  answerable audit <export-file> [--format auto|sysreptor|pwndoc|dradis|plextrac] [--ground-truth <file>] [--scope <file.json>] [--quick|--strict] [--ci] [--sign-key <file.key>] [--attestation-out <file.json>] [--signer <name>] [--json|--sarif|--markdown]
+  answerable keygen [--out-dir <dir>] [--force] [--json]
+  answerable verify <artifact> --attestation <file.json> [--pub-key <file.pub>] [--json]
   answerable paste [--profile finding] [--ground-truth <file>] [--scope <file.json>] [--quick|--strict]
   answerable ui [--port 4321]
   answerable --help | --version
@@ -59,6 +69,13 @@ function parseArgs(argv: string[]): {
   scopePath?: string;
   annotatePath?: string;
   format: PlatformFormat;
+  outDir?: string;
+  force: boolean;
+  attestationPath?: string;
+  pubKeyPath?: string;
+  signKeyPath?: string;
+  attestationOutPath?: string;
+  signer?: string;
   ci: boolean;
   json: boolean;
   sarif: boolean;
@@ -75,6 +92,13 @@ function parseArgs(argv: string[]): {
   let scopePath: string | undefined;
   let annotatePath: string | undefined;
   let format: PlatformFormat = 'auto';
+  let outDir: string | undefined;
+  let force = false;
+  let attestationPath: string | undefined;
+  let pubKeyPath: string | undefined;
+  let signKeyPath: string | undefined;
+  let attestationOutPath: string | undefined;
+  let signer: string | undefined;
   let ci = false;
   let json = false;
   let sarif = false;
@@ -119,6 +143,32 @@ function parseArgs(argv: string[]): {
       sarif = true;
     } else if (arg === '--markdown') {
       markdown = true;
+    } else if (arg === '--out-dir') {
+      const next = argv[++i];
+      if (!next) throw new Error('Missing value for --out-dir.');
+      outDir = next;
+    } else if (arg === '--force') {
+      force = true;
+    } else if (arg === '--attestation') {
+      const next = argv[++i];
+      if (!next) throw new Error('Missing value for --attestation.');
+      attestationPath = next;
+    } else if (arg === '--pub-key') {
+      const next = argv[++i];
+      if (!next) throw new Error('Missing value for --pub-key.');
+      pubKeyPath = next;
+    } else if (arg === '--sign-key') {
+      const next = argv[++i];
+      if (!next) throw new Error('Missing value for --sign-key.');
+      signKeyPath = next;
+    } else if (arg === '--attestation-out') {
+      const next = argv[++i];
+      if (!next) throw new Error('Missing value for --attestation-out.');
+      attestationOutPath = next;
+    } else if (arg === '--signer') {
+      const next = argv[++i];
+      if (!next) throw new Error('Missing value for --signer.');
+      signer = next;
     } else if (arg === '--port') {
       const next = argv[++i];
       port = Number(next) || 4321;
@@ -139,7 +189,30 @@ function parseArgs(argv: string[]): {
     }
   }
 
-  return { command, target, profile, mode, diffRef, diffFile, groundTruthPath, scopePath, annotatePath, format, ci, json, sarif, markdown, port };
+  return {
+    command,
+    target,
+    profile,
+    mode,
+    diffRef,
+    diffFile,
+    groundTruthPath,
+    scopePath,
+    annotatePath,
+    format,
+    outDir,
+    force,
+    attestationPath,
+    pubKeyPath,
+    signKeyPath,
+    attestationOutPath,
+    signer,
+    ci,
+    json,
+    sarif,
+    markdown,
+    port,
+  };
 }
 
 function loadGitDiff(diffRef?: string, diffFile?: string): string | undefined {
@@ -338,6 +411,40 @@ export async function main(argv: string[]): Promise<void> {
     return;
   }
 
+  if (opts.command === 'keygen') {
+    const result = writeSigningKeyPair(opts.outDir, { force: opts.force });
+    if (opts.json) {
+      console.log(JSON.stringify(result, null, 2));
+    } else {
+      console.log(`Generated Ed25519 signing keypair (keyId: ${result.keyId})`);
+      console.log(`- Private key (0600): ${result.privateKeyPath}`);
+      console.log(`- Public key  (0644): ${result.publicKeyPath}`);
+    }
+    return;
+  }
+
+  if (opts.command === 'verify') {
+    if (!opts.target) {
+      throw new Error('Missing artifact argument. Usage: answerable verify <artifact> --attestation <file.json>');
+    }
+    if (!opts.attestationPath) {
+      throw new Error('Missing --attestation <file.json>.');
+    }
+    const artifactBuffer = readFileSync(opts.target);
+    const att = JSON.parse(readFileSync(opts.attestationPath, 'utf8')) as SignedQaAttestation;
+    const expectedPublicKeyPem = opts.pubKeyPath ? readFileSync(opts.pubKeyPath, 'utf8') : undefined;
+    const result = verifyAttestation(att, artifactBuffer, { expectedPublicKeyPem });
+    if (opts.json) {
+      console.log(JSON.stringify(result, null, 2));
+    } else {
+      console.log(formatVerificationReport(result, opts.target, opts.attestationPath));
+    }
+    if (!result.valid) {
+      process.exitCode = 1;
+    }
+    return;
+  }
+
   if (opts.command === 'audit') {
     if (!opts.target) {
       throw new Error('Missing file argument. Usage: answerable audit <export-file>');
@@ -351,14 +458,47 @@ export async function main(argv: string[]): Promise<void> {
       groundTruth,
       scope,
     });
+    let signedMeta: { attestationPath: string; keyId: string } | undefined;
+    if (opts.signKeyPath) {
+      const privateKeyPem = readFileSync(opts.signKeyPath, 'utf8');
+      const attOut = opts.attestationOutPath ?? `${opts.target}.answerable.json`;
+      const signed = signAttestation(
+        {
+          schema: 'answerable.attestation.v1',
+          artifactName: basename(opts.target),
+          artifactKind: 'platform_export',
+          artifactSha256: sha256Buffer(rawBuf),
+          profile: 'finding',
+          ruleVersion: RULE_VERSION,
+          passed: report.passed,
+          summary: {
+            tells: report.totals.tells,
+            bloat: report.totals.bloat,
+            mismatches: report.totals.mismatches,
+            scopeFindings: report.totals.scopeFindings,
+            claimsTriaged: report.totals.claims,
+          },
+          ...(scope ? { scopeSha256: sha256Buffer(JSON.stringify(scope)) } : {}),
+          ...(groundTruth ? { evidenceSha256: sha256Buffer(groundTruth) } : {}),
+          ...(opts.signer ? { signer: opts.signer } : {}),
+          issuedAt: new Date().toISOString(),
+        },
+        privateKeyPem,
+      );
+      writeFileSync(attOut, JSON.stringify(signed, null, 2) + '\n', 'utf8');
+      signedMeta = { attestationPath: attOut, keyId: signed.signature.keyId };
+    }
     if (opts.sarif) {
       console.log(formatEngagementAuditSarif(report, opts.target));
     } else if (opts.markdown) {
       console.log(formatEngagementAuditMarkdown(report, opts.target));
     } else if (opts.json) {
-      console.log(JSON.stringify(report, null, 2));
+      console.log(JSON.stringify({ ...report, ...(signedMeta ?? {}) }, null, 2));
     } else {
       console.log(formatEngagementAuditReport(report, opts.target));
+      if (signedMeta) {
+        console.log(`- Signed attestation: ${signedMeta.attestationPath} (keyId: ${signedMeta.keyId})`);
+      }
     }
     if (opts.ci && !report.passed) {
       process.exitCode = 1;
@@ -379,9 +519,43 @@ export async function main(argv: string[]): Promise<void> {
       groundTruth,
       scope,
     });
+    let artifactBytes = docxBuffer;
+    let artifactPathForAtt = opts.target;
     if (opts.annotatePath) {
       const annotated = annotateDocxBuffer(docxBuffer, report.comments);
       writeFileSync(opts.annotatePath, annotated);
+      artifactBytes = annotated;
+      artifactPathForAtt = opts.annotatePath;
+    }
+    let signedMeta: { attestationPath: string; keyId: string } | undefined;
+    if (opts.signKeyPath) {
+      const privateKeyPem = readFileSync(opts.signKeyPath, 'utf8');
+      const attOut = opts.attestationOutPath ?? `${artifactPathForAtt}.answerable.json`;
+      const signed = signAttestation(
+        {
+          schema: 'answerable.attestation.v1',
+          artifactName: basename(artifactPathForAtt),
+          artifactKind: 'docx',
+          artifactSha256: sha256Buffer(artifactBytes),
+          profile: opts.profile,
+          ruleVersion: RULE_VERSION,
+          passed: report.passed,
+          summary: {
+            tells: report.totals.tells,
+            bloat: report.totals.bloat,
+            mismatches: report.totals.mismatches,
+            scopeFindings: report.totals.scopeFindings + report.totals.headerFooterLeaks,
+            claimsTriaged: report.totals.claims,
+          },
+          ...(scope ? { scopeSha256: sha256Buffer(JSON.stringify(scope)) } : {}),
+          ...(groundTruth ? { evidenceSha256: sha256Buffer(groundTruth) } : {}),
+          ...(opts.signer ? { signer: opts.signer } : {}),
+          issuedAt: new Date().toISOString(),
+        },
+        privateKeyPem,
+      );
+      writeFileSync(attOut, JSON.stringify(signed, null, 2) + '\n', 'utf8');
+      signedMeta = { attestationPath: attOut, keyId: signed.signature.keyId };
     }
     if (opts.json) {
       console.log(
@@ -389,6 +563,7 @@ export async function main(argv: string[]): Promise<void> {
           {
             ...report,
             ...(opts.annotatePath ? { annotatedPath: opts.annotatePath } : {}),
+            ...(signedMeta ?? {}),
           },
           null,
           2,
@@ -396,6 +571,9 @@ export async function main(argv: string[]): Promise<void> {
       );
     } else {
       console.log(formatDocxQaReport(report, opts.target, opts.annotatePath));
+      if (signedMeta) {
+        console.log(`- Signed attestation: ${signedMeta.attestationPath} (keyId: ${signedMeta.keyId})`);
+      }
     }
     if (opts.ci && !report.passed) {
       process.exitCode = 1;
@@ -469,6 +647,37 @@ export async function main(argv: string[]): Promise<void> {
       }
 
       const passed = reasons.length === 0;
+      let signedMeta: { attestationPath: string; keyId: string } | undefined;
+      if (opts.signKeyPath) {
+        const privateKeyPem = readFileSync(opts.signKeyPath, 'utf8');
+        const artifactLabel = isStdin ? 'stdin.md' : opts.target;
+        const attOut = opts.attestationOutPath ?? `${artifactLabel}.answerable.json`;
+        const signed = signAttestation(
+          {
+            schema: 'answerable.attestation.v1',
+            artifactName: basename(artifactLabel),
+            artifactKind: 'markdown',
+            artifactSha256: sha256Buffer(text),
+            profile: opts.profile,
+            ruleVersion: RULE_VERSION,
+            passed,
+            summary: {
+              tells: analysis.tells.length,
+              bloat: analysis.bloat.length,
+              mismatches: mismatchCount,
+              scopeFindings: analysis.scopeFindings?.length ?? 0,
+              claimsTriaged: analysis.claims.length,
+            },
+            ...(scope ? { scopeSha256: sha256Buffer(JSON.stringify(scope)) } : {}),
+            ...(groundTruth ? { evidenceSha256: sha256Buffer(groundTruth) } : {}),
+            ...(opts.signer ? { signer: opts.signer } : {}),
+            issuedAt: new Date().toISOString(),
+          },
+          privateKeyPem,
+        );
+        writeFileSync(attOut, JSON.stringify(signed, null, 2) + '\n', 'utf8');
+        signedMeta = { attestationPath: attOut, keyId: signed.signature.keyId };
+      }
       if (opts.json) {
         console.log(
           JSON.stringify(
@@ -480,6 +689,7 @@ export async function main(argv: string[]): Promise<void> {
                 receiptSource: receiptCheck.source,
                 reasons,
               },
+              ...(signedMeta ?? {}),
             },
             null,
             2,
@@ -491,6 +701,9 @@ export async function main(argv: string[]): Promise<void> {
         );
         for (const r of reasons) {
           console.log(`  - ${r}`);
+        }
+        if (signedMeta) {
+          console.log(`- Signed attestation: ${signedMeta.attestationPath} (keyId: ${signedMeta.keyId})`);
         }
       }
       if (!passed) process.exitCode = 1;
