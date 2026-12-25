@@ -71,6 +71,11 @@ export function runTellScan(
   if (config.extraRulesDir) {
     dirsToLoad.push(config.extraRulesDir);
   }
+  if (Array.isArray(config.extraRulesDirs)) {
+    for (const dir of config.extraRulesDirs) {
+      if (dir && !dirsToLoad.includes(dir)) dirsToLoad.push(dir);
+    }
+  }
 
   const rules: ValeRule[] = [];
   for (const dir of dirsToLoad) {

@@ -12,6 +12,7 @@ import {
   writeSigningKeyPair,
   type SignedQaAttestation,
 } from './attestation.ts';
+import { loadConfig, loadPolicyFile, mergeConfigs, type AnswerableConfig } from './config.ts';
 import {
   auditPlatformExport,
   formatEngagementAuditMarkdown,
@@ -48,12 +49,12 @@ function readPackageVersion(): string {
 const HELP_TEXT = `Answerable | Writing coach that won't let you ship text you can't defend.
 
 Usage:
-  answerable check <file|-> [--profile pr|adr|doc|finding|memo|email|commit] [--diff <ref>] [--diff-file <path>] [--ground-truth <file>] [--scope <file.json>] [--quick|--strict] [--ci] [--sign-key <file.key>] [--attestation-out <file.json>] [--signer <name>] [--json]
-  answerable docx <report.docx> [--annotate <out.docx>] [--profile finding] [--ground-truth <file>] [--scope <file.json>] [--quick|--strict] [--ci] [--sign-key <file.key>] [--attestation-out <file.json>] [--signer <name>] [--json]
-  answerable audit <export-file> [--format auto|sysreptor|pwndoc|dradis|plextrac] [--ground-truth <file>] [--scope <file.json>] [--quick|--strict] [--ci] [--sign-key <file.key>] [--attestation-out <file.json>] [--signer <name>] [--json|--sarif|--markdown]
+  answerable check <file|-> [--profile pr|adr|doc|finding|memo|email|commit] [--diff <ref>] [--diff-file <path>] [--ground-truth <file>] [--scope <file.json>] [--policy <file.json>] [--quick|--strict] [--ci] [--sign-key <file.key>] [--attestation-out <file.json>] [--signer <name>] [--json]
+  answerable docx <report.docx> [--annotate <out.docx>] [--profile finding] [--ground-truth <file>] [--scope <file.json>] [--policy <file.json>] [--quick|--strict] [--ci] [--sign-key <file.key>] [--attestation-out <file.json>] [--signer <name>] [--json]
+  answerable audit <export-file> [--format auto|sysreptor|pwndoc|dradis|plextrac] [--ground-truth <file>] [--scope <file.json>] [--policy <file.json>] [--quick|--strict] [--ci] [--sign-key <file.key>] [--attestation-out <file.json>] [--signer <name>] [--json|--sarif|--markdown]
   answerable keygen [--out-dir <dir>] [--force] [--json]
   answerable verify <artifact> --attestation <file.json> [--pub-key <file.pub>] [--json]
-  answerable paste [--profile finding] [--ground-truth <file>] [--scope <file.json>] [--quick|--strict]
+  answerable paste [--profile finding] [--ground-truth <file>] [--scope <file.json>] [--policy <file.json>] [--quick|--strict]
   answerable ui [--port 4321]
   answerable --help | --version
 `;
@@ -67,6 +68,7 @@ function parseArgs(argv: string[]): {
   diffFile?: string;
   groundTruthPath?: string;
   scopePath?: string;
+  policyPath?: string;
   annotatePath?: string;
   format: PlatformFormat;
   outDir?: string;
@@ -90,6 +92,7 @@ function parseArgs(argv: string[]): {
   let diffFile: string | undefined;
   let groundTruthPath: string | undefined;
   let scopePath: string | undefined;
+  let policyPath: string | undefined;
   let annotatePath: string | undefined;
   let format: PlatformFormat = 'auto';
   let outDir: string | undefined;
@@ -129,6 +132,10 @@ function parseArgs(argv: string[]): {
       const next = argv[++i];
       if (!next) throw new Error('Missing value for --scope.');
       scopePath = next;
+    } else if (arg === '--policy') {
+      const next = argv[++i];
+      if (!next) throw new Error('Missing value for --policy.');
+      policyPath = next;
     } else if (arg === '--annotate') {
       const next = argv[++i];
       if (!next) throw new Error('Missing value for --annotate.');
@@ -198,6 +205,7 @@ function parseArgs(argv: string[]): {
     diffFile,
     groundTruthPath,
     scopePath,
+    policyPath,
     annotatePath,
     format,
     outDir,
@@ -243,6 +251,17 @@ function loadScopeFile(filePath?: string): EngagementScope | undefined {
   if (!filePath) return undefined;
   const raw = JSON.parse(readFileSync(filePath, 'utf8')) as EngagementScope;
   return raw && typeof raw === 'object' ? raw : undefined;
+}
+
+function loadEffectiveConfig(policyPath?: string): {
+  config: AnswerableConfig;
+  policy?: AnswerableConfig['policy'];
+} {
+  const base = loadConfig();
+  if (!policyPath) return { config: base, policy: base.policy };
+  const loaded = loadPolicyFile(policyPath);
+  const merged = mergeConfigs(base, loaded.config);
+  return { config: merged, policy: loaded.policy };
 }
 
 function readClipboard(): string {
@@ -303,13 +322,14 @@ async function runInteractiveSession(
   groundTruth?: string,
   initialAnalysis?: AnalysisResult,
   scope?: EngagementScope,
+  config?: AnswerableConfig,
 ): Promise<{ text: string; passed: boolean; resolutions: ClaimResolution[] }> {
   const rl = createInterface({ input, output });
   try {
     let text = initialText;
     const existingReceipt = loadReceipt(fileKey);
     let analysis =
-      initialAnalysis ?? (await analyzeDraft(text, { profile, mode, diff, groundTruth, scope, existingReceipt }));
+      initialAnalysis ?? (await analyzeDraft(text, { profile, mode, diff, groundTruth, scope, config, policy: config?.policy, existingReceipt }));
     if (analysis.llmWarning) {
       console.warn(`\nNote: ${analysis.llmWarning}`);
     }
@@ -377,9 +397,9 @@ async function runInteractiveSession(
       resolutions,
       initialTells,
       initialBloat,
-      undefined,
+      config,
       [],
-      { diff, groundTruth, scope },
+      { diff, groundTruth, scope, policy: config?.policy },
     );
     console.log('\n' + formatGateReport(report));
     if (report.passed) {
@@ -452,11 +472,14 @@ export async function main(argv: string[]): Promise<void> {
     const rawBuf = readFileSync(opts.target);
     const groundTruth = loadGroundTruthFile(opts.groundTruthPath);
     const scope = loadScopeFile(opts.scopePath);
+    const { config, policy } = loadEffectiveConfig(opts.policyPath);
     const parsed = parsePlatformExport(rawBuf, opts.format);
     const report = await auditPlatformExport(parsed, {
       mode: opts.mode,
       groundTruth,
       scope,
+      policy,
+      config,
     });
     let signedMeta: { attestationPath: string; keyId: string } | undefined;
     if (opts.signKeyPath) {
@@ -513,11 +536,14 @@ export async function main(argv: string[]): Promise<void> {
     const docxBuffer = readFileSync(opts.target);
     const groundTruth = loadGroundTruthFile(opts.groundTruthPath);
     const scope = loadScopeFile(opts.scopePath);
+    const { config, policy } = loadEffectiveConfig(opts.policyPath);
     const report = await analyzeDocxBuffer(docxBuffer, {
       profile: opts.profile,
       mode: opts.mode,
       groundTruth,
       scope,
+      policy,
+      config,
     });
     let artifactBytes = docxBuffer;
     let artifactPathForAtt = opts.target;
@@ -588,7 +614,8 @@ export async function main(argv: string[]): Promise<void> {
     }
     const groundTruth = loadGroundTruthFile(opts.groundTruthPath);
     const scope = loadScopeFile(opts.scopePath);
-    const result = await runInteractiveSession(raw, opts.profile, opts.mode, 'clipboard', undefined, groundTruth, undefined, scope);
+    const { config } = loadEffectiveConfig(opts.policyPath);
+    const result = await runInteractiveSession(raw, opts.profile, opts.mode, 'clipboard', undefined, groundTruth, undefined, scope, config);
     if (result.passed) {
       writeClipboard(result.text);
       console.log('\nUpdated text copied to clipboard (ready to paste into Word).');
@@ -608,6 +635,7 @@ export async function main(argv: string[]): Promise<void> {
     const diff = loadGitDiff(opts.diffRef, opts.diffFile);
     const groundTruth = loadGroundTruthFile(opts.groundTruthPath);
     const scope = loadScopeFile(opts.scopePath);
+    const { config, policy } = loadEffectiveConfig(opts.policyPath);
     const existingReceipt = isStdin ? null : loadReceipt(opts.target);
     const analysis = await analyzeDraft(text, {
       profile: opts.profile,
@@ -615,6 +643,8 @@ export async function main(argv: string[]): Promise<void> {
       diff,
       groundTruth,
       scope,
+      policy,
+      config,
       existingReceipt,
     });
 
@@ -637,6 +667,10 @@ export async function main(argv: string[]): Promise<void> {
       if (!analysis.groundedSpecifics.passed) reasons.push(`grounded specifics failed: ${analysis.groundedSpecifics.detail}`);
       if ((analysis.scopeFindings?.length ?? 0) > 0) {
         reasons.push(`${analysis.scopeFindings!.length} scope/NDA/secret leak(s) detected`);
+      }
+      const policyErrors = (analysis.policyViolations ?? []).filter((v) => v.severity === 'error');
+      if (policyErrors.length > 0) {
+        reasons.push(`${policyErrors.length} firm policy violation(s): ${policyErrors[0].message}`);
       }
       if (mismatchCount > 0) reasons.push(`${mismatchCount} ground-truth/diff mismatch(es)`);
       if (!receiptCheck.valid || receiptCheck.source === 'pr-footer') {
@@ -724,6 +758,7 @@ export async function main(argv: string[]): Promise<void> {
       groundTruth,
       analysis,
       scope,
+      config,
     );
     if (!isStdin && result.text !== text) {
       writeFileSync(opts.target, result.text, 'utf8');
