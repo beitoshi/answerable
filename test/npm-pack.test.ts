@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -69,8 +69,9 @@ test('packed npm tarball runs cleanly from inside node_modules without .ts files
       },
     }).trim();
 
+    const pkg = JSON.parse(readFileSync(join(ROOT_DIR, 'package.json'), 'utf8')) as { version: string };
     const tgzName = packOut.split(/\r?\n/).pop() ?? '';
-    assert.equal(tgzName, 'answerable-0.2.0.tgz');
+    assert.equal(tgzName, `answerable-${pkg.version}.tgz`);
     const tgzPath = join(tmpDir, tgzName);
     assert.ok(existsSync(tgzPath), `Expected packed tarball at ${tgzPath}`);
 
@@ -104,7 +105,7 @@ test('packed npm tarball runs cleanly from inside node_modules without .ts files
       cwd: tmpDir,
       encoding: 'utf8',
     }).trim();
-    assert.equal(versionOut, 'answerable 0.2.0');
+    assert.equal(versionOut, `answerable ${pkg.version}`);
 
     // Verify CLI check - --profile finding --json via stdin from inside node_modules/.
     const sampleFinding =
