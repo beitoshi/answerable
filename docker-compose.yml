@@ -1,0 +1,34 @@
+services:
+  answerable:
+    build: .
+    ports:
+      - "127.0.0.1:8443:8443"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - "no-new-privileges:true"
+    tmpfs:
+      - /tmp
+    environment:
+      ANSWERABLE_DISABLE_CLOUD_LLM: "1"
+      # JSON array of {id, name, role: "tester"|"qa_lead"|"admin", tokenSha256: "..."}
+      ANSWERABLE_TEAM_TOKENS: "${ANSWERABLE_TEAM_TOKENS:?Set ANSWERABLE_TEAM_TOKENS before starting}"
+    volumes:
+      - answerable_data:/data
+      - ./rules/policies/pentest-consultancy.json:/config/policy.json:ro
+    command:
+      - "node"
+      - "bin/answerable.js"
+      - "server"
+      - "--host"
+      - "0.0.0.0"
+      - "--port"
+      - "8443"
+      - "--data-dir"
+      - "/data"
+      - "--policy"
+      - "/config/policy.json"
+
+volumes:
+  answerable_data:

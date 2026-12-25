@@ -1,0 +1,10 @@
+node_modules
+dist
+dist-pages
+.git
+.answerable
+.answerable-server
+test
+docs
+*.log
+.DS_Store
