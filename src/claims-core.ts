@@ -70,13 +70,58 @@ function splitBlockIntoSentences(
   return items;
 }
 
+function getFencedCodeRanges(text: string): Array<[number, number]> {
+  const ranges: Array<[number, number]> = [];
+  let pos = 0;
+  let fenceChar = '';
+  let fenceLen = 0;
+  let blockStart = -1;
+
+  while (pos <= text.length) {
+    const nl = text.indexOf('\n', pos);
+    const lineEnd = nl === -1 ? text.length : nl;
+    const line = text.slice(pos, lineEnd);
+    const trimmed = line.replace(/^[ \t]+/, '');
+
+    if (fenceChar) {
+      let run = 0;
+      while (run < trimmed.length && trimmed[run] === fenceChar) run += 1;
+      if (run >= fenceLen && trimmed.slice(run).trim() === '') {
+        ranges.push([blockStart, lineEnd]);
+        fenceChar = '';
+        fenceLen = 0;
+        blockStart = -1;
+      }
+    } else if (trimmed[0] === '`' || trimmed[0] === '~') {
+      let run = 0;
+      while (run < trimmed.length && trimmed[run] === trimmed[0]) run += 1;
+      if (run >= 3 && !(trimmed[0] === '`' && trimmed.slice(run).includes('`'))) {
+        fenceChar = trimmed[0];
+        fenceLen = run;
+        blockStart = pos;
+      }
+    }
+    if (nl === -1) break;
+    pos = nl + 1;
+  }
+  if (fenceChar && blockStart !== -1) {
+    ranges.push([blockStart, text.length]);
+  }
+  return ranges;
+}
+
 function extractAdvisoryCommentItems(text: string, lineStarts: number[]): SentenceItem[] {
   const items: SentenceItem[] = [];
+  const fencedRanges = getFencedCodeRanges(text);
+  const isFenced = (offset: number) =>
+    fencedRanges.some(([start, end]) => offset >= start && offset < end);
+
   const commentRe = /<!--[\s\S]*?-->/g;
   for (const m of text.matchAll(commentRe)) {
     const comment = m[0];
     if (/answerable/i.test(comment)) continue;
     const baseOffset = m.index ?? 0;
+    if (isFenced(baseOffset)) continue;
     const innerStart = baseOffset + 4;
     const innerEnd = baseOffset + comment.length - 3;
     const inner = text.slice(innerStart, innerEnd);
@@ -261,8 +306,18 @@ function roundUpCvss(input: number): number {
   return (Math.floor(intInput / 10000) + 1) / 10;
 }
 
+export type CvssSeverity = 'None' | 'Low' | 'Medium' | 'High' | 'Critical';
+
+export function cvssSeverityForScore(score: number): CvssSeverity {
+  if (score <= 0) return 'None';
+  if (score < 4.0) return 'Low';
+  if (score < 7.0) return 'Medium';
+  if (score < 9.0) return 'High';
+  return 'Critical';
+}
+
 export function computeCvss31BaseScore(vector: string): number | null {
-  const m = vector.match(/CVSS:3\.[01]\/([A-Z:/]+)/i);
+  const m = vector.match(/(?:CVSS[:\s]+v?3\.[01][/:]\s*)?((?:[A-Z]{1,2}:[A-Z0-9]+(?:\/[A-Z]{1,2}:[A-Z0-9]+){7,}))/i);
   if (!m) return null;
   const parts: Record<string, string> = {};
   for (const pair of m[1].toUpperCase().split('/')) {
@@ -299,10 +354,215 @@ export function computeCvss31BaseScore(vector: string): number | null {
   return roundUpCvss(raw);
 }
 
+const CVSS40_ALLOWED: Record<string, Set<string>> = {
+  AV: new Set(['N', 'A', 'L', 'P']),
+  AC: new Set(['L', 'H']),
+  AT: new Set(['N', 'P']),
+  PR: new Set(['N', 'L', 'H']),
+  UI: new Set(['N', 'P', 'A']),
+  VC: new Set(['H', 'L', 'N']),
+  VI: new Set(['H', 'L', 'N']),
+  VA: new Set(['H', 'L', 'N']),
+  SC: new Set(['H', 'L', 'N']),
+  SI: new Set(['H', 'L', 'N']),
+  SA: new Set(['H', 'L', 'N']),
+};
+
+export function validateCvss40Vector(vector: string, statedScore?: number | null): string | null {
+  const m = vector.match(/CVSS[:\s]+v?4\.0[/:]\s*([A-Z0-9:/]+)/i);
+  if (!m) return null;
+  const parts: Record<string, string> = {};
+  for (const pair of m[1].toUpperCase().split('/')) {
+    const [k, v] = pair.split(':');
+    if (k && v) parts[k] = v;
+  }
+  const missing: string[] = [];
+  const invalid: string[] = [];
+  for (const [metric, allowed] of Object.entries(CVSS40_ALLOWED)) {
+    const val = parts[metric];
+    if (!val) {
+      missing.push(metric);
+    } else if (!allowed.has(val)) {
+      invalid.push(`${metric}:${val}`);
+    }
+  }
+  if (invalid.length > 0) {
+    return `CVSS 4.0 mismatch (invalid metric value: ${invalid.join(', ')})`;
+  }
+  if (missing.length > 0) {
+    return `CVSS 4.0 mismatch (missing required metric: ${missing.slice(0, 4).join(', ')})`;
+  }
+  if (statedScore !== undefined && statedScore !== null && Number.isFinite(statedScore)) {
+    if (statedScore < 0 || statedScore > 10) {
+      return `CVSS 4.0 mismatch (score ${statedScore} outside 0.0-10.0)`;
+    }
+    const allNone =
+      parts.VC === 'N' &&
+      parts.VI === 'N' &&
+      parts.VA === 'N' &&
+      parts.SC === 'N' &&
+      parts.SI === 'N' &&
+      parts.SA === 'N';
+    if (allNone && statedScore > 0) {
+      return `CVSS 4.0 mismatch (stated ${statedScore}, vector has zero impact and scores 0.0)`;
+    }
+    const isMaxBase =
+      parts.AV === 'N' &&
+      parts.AC === 'L' &&
+      parts.AT === 'N' &&
+      parts.PR === 'N' &&
+      parts.UI === 'N' &&
+      parts.VC === 'H' &&
+      parts.VI === 'H' &&
+      parts.VA === 'H';
+    if (isMaxBase && statedScore < 9.0) {
+      return `CVSS 4.0 mismatch (stated ${statedScore}, network unauthenticated high-impact vector scores Critical >= 9.0)`;
+    }
+  }
+  return null;
+}
+
+function extractCvss31Vector(text: string): string | null {
+  const std = text.match(/CVSS:3\.[01]\/[A-Z0-9:/]+/i);
+  if (std) return std[0];
+  const spaced = text.match(/CVSS\s+v?3\.[01]\s*[:=]\s*(AV:[NALP](?:\/[A-Z]{1,2}:[A-Z0-9]+){7,})/i);
+  if (spaced) return `CVSS:3.1/${spaced[1]}`;
+  return null;
+}
+
+function extractCvss40Vector(text: string): string | null {
+  const std = text.match(/CVSS:4\.0\/[A-Z0-9:/]+/i);
+  if (std) return std[0];
+  const spaced = text.match(/CVSS\s+v?4\.0\s*[:=]\s*(AV:[NALP](?:\/[A-Z]{1,2}:[A-Z0-9]+){7,})/i);
+  if (spaced) return `CVSS:4.0/${spaced[1]}`;
+  return null;
+}
+
+function extractStatedCvssScore(text: string): number | null {
+  // Strip vectors and version labels first so "3.1" or "4.0" is never captured as the score.
+  const stripped = text
+    .replace(/CVSS:[34]\.\d\/[A-Z0-9:/]+/gi, ' ')
+    .replace(/AV:[NALP](?:\/[A-Z]{1,2}:[A-Z0-9]+){4,}/gi, ' ')
+    .replace(/\bCVSS\s*(?:v?\s*[34]\.[01])\b/gi, 'CVSS ');
+  const m =
+    stripped.match(/\bCVSS\s*(?:base\s*)?(?:score\s*)?[:=]?\s*(\d+(?:\.\d+)?)\b/i) ??
+    stripped.match(/\b(?:base\s*)?score\s*[:=]\s*(\d+(?:\.\d+)?)\b/i) ??
+    (/cvss/i.test(text) ? stripped.match(/\((\d+(?:\.\d+)?)\)/) : null);
+  if (!m) return null;
+  const val = Number(m[1]);
+  return Number.isFinite(val) && val >= 0 && val <= 10 ? val : null;
+}
+
+function extractStatedSeverity(text: string): CvssSeverity | null {
+  const m =
+    text.match(/\bseverity\s*[:=-]\s*(critical|high|medium|low|none)\b/i) ??
+    text.match(/\b(critical|high|medium|low)\s*[-\s]+severity\b/i);
+  if (!m) return null;
+  const raw = m[1].toLowerCase();
+  if (raw === 'critical') return 'Critical';
+  if (raw === 'high') return 'High';
+  if (raw === 'medium') return 'Medium';
+  if (raw === 'low') return 'Low';
+  return 'None';
+}
+
+interface CweEntry {
+  name: string;
+  allow: RegExp;
+  conflict: RegExp;
+}
+
+const KNOWN_CWES: Record<string, CweEntry> = {
+  '22': { name: 'Path Traversal', allow: /path\s+traversal|directory\s+traversal|lfi|local\s+file|zip\s*slip/i, conflict: /\b(?:sql\s+injection|sqli|cross-site\s+scripting|xss|ssrf|csrf)\b/i },
+  '78': { name: 'OS Command Injection', allow: /command\s+injection|rce|shell\s+command|os\s+command/i, conflict: /\b(?:sql\s+injection|sqli|cross-site\s+scripting|xss|csrf)\b/i },
+  '79': { name: 'Cross-Site Scripting (XSS)', allow: /cross-site\s+scripting|xss|script\s+injection/i, conflict: /\b(?:sql\s+injection|sqli|os\s+command\s+injection|ssrf|path\s+traversal)\b/i },
+  '89': { name: 'SQL Injection', allow: /sql\s+injection|sqli/i, conflict: /\b(?:cross-site\s+scripting|xss|os\s+command\s+injection|ssrf|csrf|path\s+traversal)\b/i },
+  '94': { name: 'Code Injection', allow: /code\s+injection|eval|template\s+injection|ssti|rce/i, conflict: /\b(?:cross-site\s+scripting|xss|sql\s+injection|sqli)\b/i },
+  '200': { name: 'Exposure of Sensitive Information', allow: /information\s+(?:exposure|disclosure)|sensitive\s+data|data\s+leak/i, conflict: /\b(?:sql\s+injection|sqli|os\s+command\s+injection|rce)\b/i },
+  '287': { name: 'Improper Authentication', allow: /authentication|auth\s+bypass|mfa|login|session/i, conflict: /\b(?:sql\s+injection|sqli|cross-site\s+scripting|xss)\b/i },
+  '352': { name: 'Cross-Site Request Forgery (CSRF)', allow: /csrf|cross-site\s+request\s+forgery/i, conflict: /\b(?:sql\s+injection|sqli|ssrf|path\s+traversal)\b/i },
+  '434': { name: 'Unrestricted Upload of File with Dangerous Type', allow: /file\s+upload|upload/i, conflict: /\b(?:sql\s+injection|sqli|csrf)\b/i },
+  '502': { name: 'Deserialization of Untrusted Data', allow: /deserialization|unserialize|pickle|gadget/i, conflict: /\b(?:sql\s+injection|sqli|cross-site\s+scripting|xss|csrf)\b/i },
+  '601': { name: 'Open Redirect', allow: /open\s+redirect|unvalidated\s+redirect/i, conflict: /\b(?:sql\s+injection|sqli|cross-site\s+scripting|xss|ssrf)\b/i },
+  '611': { name: 'XML External Entity (XXE)', allow: /xxe|xml\s+external\s+entity/i, conflict: /\b(?:sql\s+injection|sqli|cross-site\s+scripting|xss|csrf)\b/i },
+  '639': { name: 'Authorization Bypass Through User-Controlled Key (IDOR)', allow: /idor|insecure\s+direct\s+object|tenant|bola|authorization/i, conflict: /\b(?:sql\s+injection|sqli|cross-site\s+scripting|xss|xxe)\b/i },
+  '798': { name: 'Hard-coded Credentials', allow: /hard[- ]?coded|embedded\s+(?:secret|credential|password|key)/i, conflict: /\b(?:sql\s+injection|sqli|cross-site\s+scripting|xss|csrf)\b/i },
+  '862': { name: 'Missing Authorization', allow: /authorization|access\s+control|missing\s+auth|idor/i, conflict: /\b(?:sql\s+injection|sqli|cross-site\s+scripting|xss)\b/i },
+  '863': { name: 'Incorrect Authorization', allow: /authorization|access\s+control|privilege|idor/i, conflict: /\b(?:sql\s+injection|sqli|cross-site\s+scripting|xss)\b/i },
+  '918': { name: 'Server-Side Request Forgery (SSRF)', allow: /ssrf|server-side\s+request\s+forgery/i, conflict: /\b(?:sql\s+injection|sqli|cross-site\s+scripting|xss|csrf)\b/i },
+};
+
+const OWASP_2021_MAP: Record<string, { name: string; allow: RegExp }> = {
+  '01': { name: 'Broken Access Control', allow: /access\s+control|idor|authorization|privilege/i },
+  '02': { name: 'Cryptographic Failures', allow: /crypto|tls|ssl|hash|encrypt|plaintext|cipher|secret/i },
+  '03': { name: 'Injection', allow: /injection|sqli|xss|command|ldap|ssti|xxe/i },
+  '04': { name: 'Insecure Design', allow: /insecure\s+design|business\s+logic|threat\s+model|design/i },
+  '05': { name: 'Security Misconfiguration', allow: /misconfig|default|header|cors|debug|directory\s+listing/i },
+  '06': { name: 'Vulnerable and Outdated Components', allow: /outdated|vulnerable\s+component|dependency|cve|version/i },
+  '07': { name: 'Identification and Authentication Failures', allow: /auth|session|password|mfa|credential|brute/i },
+  '08': { name: 'Software and Data Integrity Failures', allow: /integrity|deserializ|supply\s+chain|signature|unsigned|ci\/cd/i },
+  '09': { name: 'Security Logging and Monitoring Failures', allow: /log|monitor|audit|alert/i },
+  '10': { name: 'Server-Side Request Forgery (SSRF)', allow: /ssrf|server-side\s+request/i },
+};
+
+function checkCweAndOwaspMismatches(sentence: string, addMissing: (msg: string) => void): void {
+  for (const m of sentence.matchAll(/\bCWE-(\d+)\b/gi)) {
+    const id = m[1];
+    const entry = KNOWN_CWES[id];
+    if (!entry) continue;
+    const conflict = sentence.match(entry.conflict);
+    if (conflict && !entry.allow.test(sentence)) {
+      addMissing(`CWE mismatch (CWE-${id} is ${entry.name}, not ${conflict[0]})`);
+    }
+  }
+
+  for (const m of sentence.matchAll(/\bOWASP\s+(A(\d{1,2}):(\d{4}))(?:\s*\(([^)]+)\)|\s*[-:]\s*([^.,;\n]+))?/gi)) {
+    const code = m[1].toUpperCase();
+    const num = Number(m[2]);
+    const padded = String(num).padStart(2, '0');
+    const year = m[3];
+    const label = (m[4] || m[5] || '').trim();
+    if (num < 1 || num > 10) {
+      addMissing(`OWASP mismatch (${code} is out of range; Top 10 uses A01-A10)`);
+      continue;
+    }
+    if (year === '2021' && label) {
+      const expected = OWASP_2021_MAP[padded];
+      if (expected && !expected.allow.test(label)) {
+        addMissing(`OWASP mismatch (${code} is ${expected.name}, not ${label})`);
+      }
+    }
+  }
+
+  for (const m of sentence.matchAll(/\b(API(\d{1,2}):2023)\b/gi)) {
+    const num = Number(m[2]);
+    if (num < 1 || num > 10) {
+      addMissing(`OWASP mismatch (${m[1].toUpperCase()} is out of range; API Top 10 uses API1-API10)`);
+    }
+  }
+}
+
+function isUuidOrMd5Token(sentence: string, offset: number, token: string): boolean {
+  const before = offset > 0 ? sentence[offset - 1] : '';
+  const after = offset + token.length < sentence.length ? sentence[offset + token.length] : '';
+  // UUID segments are bounded by '-'
+  if (before === '-' || after === '-') return true;
+  // 32-char hex strings are typically MD5/NTLM hashes unless explicitly labeled as a commit
+  if (token.length === 32) {
+    const context = sentence.slice(Math.max(0, offset - 20), offset);
+    if (!/\bcommit\b/i.test(context)) return true;
+  }
+  return false;
+}
+
 function hasCommitHash(text: string): boolean {
-  const matches = text.match(/\b[0-9a-f]{7,40}\b/gi);
-  if (!matches) return false;
-  return matches.some((token) => /[0-9]/.test(token) && /[a-f]/i.test(token));
+  for (const m of text.matchAll(/\b[0-9a-f]{7,40}\b/gi)) {
+    const token = m[0];
+    if (!/[0-9]/.test(token) || !/[a-f]/i.test(token)) continue;
+    if (isUuidOrMd5Token(text, m.index ?? 0, token)) continue;
+    return true;
+  }
+  return false;
 }
 
 function isHostOrIpPort(filePart: string, linePart: string): boolean {
@@ -371,16 +631,37 @@ function checkGroundTruthEntities(
     }
   };
 
-  // 0. Deterministic CVSS 3.1 vector vs stated numeric score math check
-  const cvssVecMatch = sentence.match(/CVSS:3\.[01]\/[A-Z0-9:/]+/i);
-  const cvssScoreMatch = sentence.match(/\bCVSS(?:\s*3\.[01])?\s*(?:score\s*[:=]?\s*)?(\d+(?:\.\d+)?)\b/i);
-  if (cvssVecMatch && cvssScoreMatch) {
-    const computed = computeCvss31BaseScore(cvssVecMatch[0]);
-    const stated = Number(cvssScoreMatch[1]);
-    if (computed !== null && Number.isFinite(stated) && Math.abs(computed - stated) > 0.1) {
-      addMissing(`CVSS mismatch (stated ${stated}, vector computes to ${computed.toFixed(1)})`);
+  // 0a. Deterministic CVSS 3.0/3.1 vector vs stated score & severity alignment
+  const cvss31Vec = extractCvss31Vector(sentence);
+  const cvss40Vec = extractCvss40Vector(sentence);
+  const statedScore = extractStatedCvssScore(sentence);
+  const statedSeverity = extractStatedSeverity(sentence);
+
+  if (cvss31Vec) {
+    const computed = computeCvss31BaseScore(cvss31Vec);
+    if (computed !== null) {
+      if (statedScore !== null && Math.abs(computed - statedScore) > 0.1) {
+        addMissing(`CVSS mismatch (stated ${statedScore}, vector computes to ${computed.toFixed(1)})`);
+      }
+      const expectedSeverity = cvssSeverityForScore(computed);
+      if (statedSeverity && statedSeverity !== expectedSeverity) {
+        addMissing(`CVSS severity mismatch (labeled ${statedSeverity}, score ${computed.toFixed(1)} is ${expectedSeverity})`);
+      }
+    }
+  } else if (cvss40Vec) {
+    const cvss40Err = validateCvss40Vector(cvss40Vec, statedScore);
+    if (cvss40Err) {
+      addMissing(cvss40Err);
+    }
+  } else if (statedScore !== null && statedSeverity) {
+    const expectedSeverity = cvssSeverityForScore(statedScore);
+    if (statedSeverity !== expectedSeverity) {
+      addMissing(`CVSS severity mismatch (labeled ${statedSeverity}, score ${statedScore.toFixed(1)} is ${expectedSeverity})`);
     }
   }
+
+  // 0b. Offline CWE & OWASP Top 10 semantic consistency checks
+  checkCweAndOwaspMismatches(sentence, addMissing);
 
   if (!evidence || !evidence.trim()) {
     return {
@@ -409,7 +690,8 @@ function checkGroundTruthEntities(
         addMissing(parsed.pathname);
       }
       for (const param of parsed.searchParams.keys()) {
-        if (!lowerEv.includes(param.toLowerCase())) {
+        const paramRe = new RegExp(`(?:[?&]|\\b)${escapeRegExp(param)}(?:=|\\b)`, 'i');
+        if (!paramRe.test(evidence)) {
           addMissing(`?${param}`);
         }
       }
@@ -431,10 +713,13 @@ function checkGroundTruthEntities(
     addMissing(rawPath);
   }
 
-  // 2. HTTP status codes (supports HTTP 200, HTTP/1.1 204, status 403, 204 No Content, 403 Forbidden)
-  for (const m of sentence.matchAll(/\b(?:HTTP\s*([1-5]\d{2})|([1-5]\d{2})\s+(?:OK|Created|No Content|Moved|Found|Bad Request|Unauthorized|Forbidden|Not Found|Internal Server Error|Bad Gateway|Service Unavailable))\b/gi)) {
-    const code = m[1] || m[2];
-    const codeRe = new RegExp(`(?:http(?:/[12](?:\\.\\d)?)?\\s+${code}|status\\s*[:=]?\\s*${code}|\\b${code}\\s+[A-Za-z])`, 'i');
+  // 2. HTTP status codes (supports HTTP 200, HTTP/1.1 204, status 403, status code 422, 429 Too Many Requests, etc.)
+  for (const m of sentence.matchAll(/\b(?:HTTP\s*([1-5]\d{2})|status(?:\s+code)?\s*[:=]?\s*([1-5]\d{2})|([1-5]\d{2})\s+(?:OK|Created|No Content|Moved Permanently|Moved|Found|Bad Request|Unauthorized|Forbidden|Not Found|Unprocessable Entity|Too Many Requests|Internal Server Error|Bad Gateway|Service Unavailable|Gateway Timeout))\b/gi)) {
+    const code = m[1] || m[2] || m[3];
+    const codeRe = new RegExp(
+      `(?:http(?:/[12](?:\\.\\d)?)?\\s+${code}\\b|status(?:\\s+code)?\\s*[:=]?\\s*${code}\\b|\\b${code}\\s+(?:OK|Created|Accepted|No Content|Moved Permanently|Moved|Found|Not Modified|Bad Request|Unauthorized|Forbidden|Not Found|Method Not Allowed|Conflict|Unprocessable Entity|Too Many Requests|Internal Server Error|Bad Gateway|Service Unavailable|Gateway Timeout)\\b)`,
+      'i',
+    );
     if (!codeRe.test(evidence)) {
       addMissing(`HTTP ${code}`);
     }
@@ -447,10 +732,11 @@ function checkGroundTruthEntities(
     }
   }
 
-  // 4. Commit hashes (7-40 hex chars with at least one digit and one a-f letter)
+  // 4. Commit hashes (7-40 hex chars; skip UUID segments and unlabeled 32-char MD5/NTLM hashes)
   for (const m of sentence.matchAll(/\b[0-9a-f]{7,40}\b/gi)) {
     const token = m[0];
     if (/[0-9]/.test(token) && /[a-f]/i.test(token)) {
+      if (isUuidOrMd5Token(sentence, m.index ?? 0, token)) continue;
       if (!lowerEv.includes(token.toLowerCase())) {
         addMissing(token);
       }
@@ -530,13 +816,13 @@ export function extractDeterministicClaims(
       /\b(?:cve-\d{4}-\d{4,7}|cwe-\d+|(?:critical|high)\s+(?:flaw|severity|vulnerability))\b|^(?:affected\s+versions?|severity)\s*:/i.test(normalized);
     const hasHumanAttestation =
       (profile === 'finding' || profile === 'pr' || profile === 'adr') &&
-      /\b(?:i\s+(?:manually|personally)\s+(?:reviewed|verified|reproduced|tested)|personally\s+reproduced|tested\s+on\s+[a-z0-9._-]+\s+\d|works\s+regardless\s+of\s+whether)\b/i.test(normalized);
+      /\b(?:i\s+(?:manually|personally)\s+(?:reviewed|verified|reproduced|tested)|personally\s+reproduced|tested\s+on\s+[a-z0-9._-]+\s+\d|works\s+regardless\s+of\s+whether|we\s+(?:manually\s+|personally\s+)?(?:verified|confirmed|reproduced|validated)|testing\s+confirmed|assessment\s+team\s+(?:verified|confirmed|validated))\b/i.test(normalized);
     const hasVagueCitation =
       /\b(?:according to industry reports|benchmarks show|studies show|in our testing|internal telemetry confirms)\b/i.test(normalized);
     const hasScope = /\b(all services|all microservices|all endpoints|all api|all customer|entire platform|unauthenticated|zero downtime|zero latency|eliminates|modify or delete|at scale|100%\s+backwards?\s+compatible)\b/i.test(normalized);
     const hasExploitImpact =
       profile === 'finding' &&
-      /\b(?:(?:remote|arbitrary)\s+(?:shell\s+)?(?:command|code)\s+execution|shell\s+command\s+execution|(?:os\s+)?command\s+injection|rce|remote shell|privilege escalation|account takeover|arbitrary file)\b/i.test(normalized);
+      /\b(?:(?:remote|arbitrary)\s+(?:shell\s+)?(?:command|code)\s+execution|shell\s+command\s+execution|(?:os\s+)?command\s+injection|rce|remote shell|privilege escalation|account takeover|arbitrary file|sql\s+injection|sqli|dcsync|domain\s+admin|golden\s+ticket|ssrf|mfa\s+bypass|auth(?:entication)?\s+bypass|stored\s+xss|xxe|container\s+escape)\b/i.test(normalized);
     const hasCausal = /\b(reduces|improves|prevents|cuts\s+.+\s+(?:latency|memory|cpu|time|cost|in half)|halves|doubles|speeds up|faster than|only check)\b/i.test(normalized);
     const hasSpeculativeCause =
       profile === 'finding' &&
@@ -560,9 +846,9 @@ export function extractDeterministicClaims(
     if (gtCheck.missingEntities.length > 0) {
       category = 'assertion';
       priority = 1;
-      const isCvssMath = gtCheck.missingEntities[0].startsWith('CVSS mismatch');
-      question = isCvssMath
-        ? `${gtCheck.missingEntities[0]}. Verify the CVSS vector and score in "${normalized.slice(0, 70)}...".`
+      const isMetadataMismatch = /^(?:CVSS|CWE|OWASP)\b/i.test(gtCheck.missingEntities[0]);
+      question = isMetadataMismatch
+        ? `${gtCheck.missingEntities[0]}. Verify this security metadata in "${normalized.slice(0, 70)}...".`
         : `Not found in your pasted ground truth (${gtCheck.missingEntities.slice(0, 3).join(', ')}). Did you verify "${normalized.slice(0, 70)}..."?`;
       suggestions = [
         'Replace with exact value from ground truth',
@@ -714,6 +1000,54 @@ export function extractDeterministicClaims(
           ? { groundTruthMismatch: true, missingEntities: gtCheck.missingEntities }
           : {}),
       });
+    }
+  }
+
+  // Document-level multi-line CVSS cross-check (e.g. CVSS Score on line 1, CVSS Vector on line 2)
+  if (profile === 'finding' && !claims.some((c) => c.missingEntities?.some((e) => e.startsWith('CVSS')))) {
+    const docVec31 = extractCvss31Vector(text);
+    const docVec40 = extractCvss40Vector(text);
+    const docScore = extractStatedCvssScore(text);
+    const docSeverity = extractStatedSeverity(text);
+    let docMismatch: string | null = null;
+    if (docVec31) {
+      const computed = computeCvss31BaseScore(docVec31);
+      if (computed !== null) {
+        if (docScore !== null && Math.abs(computed - docScore) > 0.1) {
+          docMismatch = `CVSS mismatch (stated ${docScore}, vector computes to ${computed.toFixed(1)})`;
+        } else if (docSeverity && docSeverity !== cvssSeverityForScore(computed)) {
+          docMismatch = `CVSS severity mismatch (labeled ${docSeverity}, score ${computed.toFixed(1)} is ${cvssSeverityForScore(computed)})`;
+        }
+      }
+    } else if (docVec40) {
+      docMismatch = validateCvss40Vector(docVec40, docScore);
+    }
+    if (docMismatch) {
+      const vecRaw = docVec31 ?? docVec40 ?? '';
+      const anchor = sentences.find((s) => s.text.includes('CVSS')) ?? sentences[0];
+      if (anchor) {
+        const id = hashText(`doc-cvss:${vecRaw}:${docMismatch}`).slice(0, 16);
+        if (!seenIds.has(id)) {
+          seenIds.add(id);
+          claims.push({
+            id,
+            text: anchor.text,
+            category: 'assertion',
+            priority: 1,
+            question: `${docMismatch}. Verify the CVSS vector, score, and severity label across the finding metadata.`,
+            suggestions: [
+              'Recalculate CVSS for the verified vector',
+              'Update severity label to match CVSS score',
+              'Keep CVSS as verified',
+            ],
+            line: anchor.line,
+            offset: anchor.offset,
+            diffMismatch: true,
+            groundTruthMismatch: true,
+            missingEntities: [docMismatch],
+          });
+        }
+      }
     }
   }
 
