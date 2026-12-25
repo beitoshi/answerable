@@ -4,6 +4,14 @@ import { dirname, join } from 'node:path';
 import { stdin as input, stdout as output } from 'node:process';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
+import {
+  auditPlatformExport,
+  formatEngagementAuditMarkdown,
+  formatEngagementAuditReport,
+  formatEngagementAuditSarif,
+  parsePlatformExport,
+  type PlatformFormat,
+} from './connectors.ts';
 import { analyzeDocxBuffer, annotateDocxBuffer, formatDocxQaReport } from './docx.ts';
 import { analyzeDraft, evaluateShipGate, formatGateReport } from './engine.ts';
 import { applyResolutionsToDraft } from './patcher.ts';
@@ -14,6 +22,7 @@ import { validateAnswer } from './validator.ts';
 import { applyQuickToneFixes } from './vale-runner.ts';
 
 const VALID_PROFILES = new Set<Profile>(['pr', 'adr', 'doc', 'finding', 'memo', 'email', 'commit']);
+const VALID_PLATFORM_FORMATS = new Set<PlatformFormat>(['auto', 'sysreptor', 'pwndoc', 'dradis', 'plextrac']);
 const THIS_DIR = dirname(fileURLToPath(import.meta.url));
 
 function readPackageVersion(): string {
@@ -33,6 +42,7 @@ const HELP_TEXT = `Answerable | Writing coach that won't let you ship text you c
 Usage:
   answerable check <file|-> [--profile pr|adr|doc|finding|memo|email|commit] [--diff <ref>] [--diff-file <path>] [--ground-truth <file>] [--scope <file.json>] [--quick|--strict] [--ci] [--json]
   answerable docx <report.docx> [--annotate <out.docx>] [--profile finding] [--ground-truth <file>] [--scope <file.json>] [--quick|--strict] [--ci] [--json]
+  answerable audit <export-file> [--format auto|sysreptor|pwndoc|dradis|plextrac] [--ground-truth <file>] [--scope <file.json>] [--quick|--strict] [--ci] [--json|--sarif|--markdown]
   answerable paste [--profile finding] [--ground-truth <file>] [--scope <file.json>] [--quick|--strict]
   answerable ui [--port 4321]
   answerable --help | --version
@@ -48,21 +58,27 @@ function parseArgs(argv: string[]): {
   groundTruthPath?: string;
   scopePath?: string;
   annotatePath?: string;
+  format: PlatformFormat;
   ci: boolean;
   json: boolean;
+  sarif: boolean;
+  markdown: boolean;
   port: number;
 } {
   const command = argv[0] ?? '--help';
   let target: string | undefined;
-  let profile: Profile = command === 'paste' || command === 'docx' ? 'finding' : 'doc';
+  let profile: Profile = command === 'paste' || command === 'docx' || command === 'audit' ? 'finding' : 'doc';
   let mode: Mode = 'default';
   let diffRef: string | undefined;
   let diffFile: string | undefined;
   let groundTruthPath: string | undefined;
   let scopePath: string | undefined;
   let annotatePath: string | undefined;
+  let format: PlatformFormat = 'auto';
   let ci = false;
   let json = false;
+  let sarif = false;
+  let markdown = false;
   let port = 4321;
 
   for (let i = 1; i < argv.length; i += 1) {
@@ -93,6 +109,16 @@ function parseArgs(argv: string[]): {
       const next = argv[++i];
       if (!next) throw new Error('Missing value for --annotate.');
       annotatePath = next;
+    } else if (arg === '--format') {
+      const next = argv[++i];
+      if (!next || !VALID_PLATFORM_FORMATS.has(next as PlatformFormat)) {
+        throw new Error(`Invalid --format "${next ?? ''}". Expected one of: ${[...VALID_PLATFORM_FORMATS].join(', ')}.`);
+      }
+      format = next as PlatformFormat;
+    } else if (arg === '--sarif') {
+      sarif = true;
+    } else if (arg === '--markdown') {
+      markdown = true;
     } else if (arg === '--port') {
       const next = argv[++i];
       port = Number(next) || 4321;
@@ -113,7 +139,7 @@ function parseArgs(argv: string[]): {
     }
   }
 
-  return { command, target, profile, mode, diffRef, diffFile, groundTruthPath, scopePath, annotatePath, ci, json, port };
+  return { command, target, profile, mode, diffRef, diffFile, groundTruthPath, scopePath, annotatePath, format, ci, json, sarif, markdown, port };
 }
 
 function loadGitDiff(diffRef?: string, diffFile?: string): string | undefined {
@@ -309,6 +335,34 @@ export async function main(argv: string[]): Promise<void> {
     const { port } = await startUiServer(opts.port);
     console.log(`Answerable local Paste-to-Word workbench running at http://127.0.0.1:${port}`);
     console.log('Press Ctrl+C to stop.');
+    return;
+  }
+
+  if (opts.command === 'audit') {
+    if (!opts.target) {
+      throw new Error('Missing file argument. Usage: answerable audit <export-file>');
+    }
+    const rawBuf = readFileSync(opts.target);
+    const groundTruth = loadGroundTruthFile(opts.groundTruthPath);
+    const scope = loadScopeFile(opts.scopePath);
+    const parsed = parsePlatformExport(rawBuf, opts.format);
+    const report = await auditPlatformExport(parsed, {
+      mode: opts.mode,
+      groundTruth,
+      scope,
+    });
+    if (opts.sarif) {
+      console.log(formatEngagementAuditSarif(report, opts.target));
+    } else if (opts.markdown) {
+      console.log(formatEngagementAuditMarkdown(report, opts.target));
+    } else if (opts.json) {
+      console.log(JSON.stringify(report, null, 2));
+    } else {
+      console.log(formatEngagementAuditReport(report, opts.target));
+    }
+    if (opts.ci && !report.passed) {
+      process.exitCode = 1;
+    }
     return;
   }
 
