@@ -48,6 +48,22 @@ filename from an untrusted repository or archive.
 AI assistance was used in finding this issue.  I manually reviewed the finding
 and personally reproduced the steps above on docbuild 2.4.1 before submitting.`;
 
+const SAMPLE_FINDING_GT = `GET /api/v1/invoices/1042 HTTP/1.1
+Host: app.example.local
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.demo
+
+HTTP/1.1 200 OK
+Content-Type: application/json
+{"invoiceId": 1042, "tenant": "tenant-b", "total": 1490}`;
+
+const SAMPLE_PR_DIFF = `diff --git a/src/middleware/rateLimit.ts b/src/middleware/rateLimit.ts
+index 1234567..89abcde 100644
+--- a/src/middleware/rateLimit.ts
++++ b/src/middleware/rateLimit.ts
+@@ -1,4 +1,6 @@
++export const LOGIN_MAX_PER_MIN = 10;
++// Uses Redis sliding window on POST /api/login only`;
+
 const DRAFT_STORAGE_KEY = 'answerable-workbench-draft-v1';
 let draftSaveTimer = null;
 
@@ -145,6 +161,14 @@ const clearUndoNotice = document.getElementById('clearUndoNotice');
 const undoClearBtn = document.getElementById('undoClearBtn');
 const staleScanNotice = document.getElementById('staleScanNotice');
 const rescanBtn = document.getElementById('rescanBtn');
+const truncatedNotice = document.getElementById('truncatedNotice');
+const truncatedNoticeText = document.getElementById('truncatedNoticeText');
+const showAllClaimsBtn = document.getElementById('showAllClaimsBtn');
+const stageAUndoBar = document.getElementById('stageAUndoBar');
+const stageAUndoBtn = document.getElementById('stageAUndoBtn');
+const shortcutsBtn = document.getElementById('shortcutsBtn');
+const shortcutsBar = document.getElementById('shortcutsBar');
+const compactTabs = document.getElementById('compactTabs');
 const claimProgress = document.getElementById('claimProgress');
 const groundTruthBox = document.getElementById('groundTruthBox');
 const groundTruthInput = document.getElementById('groundTruthInput');
@@ -193,6 +217,7 @@ let originalSnapshot = '';
 let lastReplacementRanges = {};
 let initialCounts = { tells: 0, bloat: 0 };
 let activeHighlightText = '';
+let activeHighlightRange = null;
 let activeClaimId = '';
 let hasManualFinalEdit = false;
 let diffViewMode = 'auto';
@@ -200,6 +225,7 @@ let expandedDiffBlocks = new Set();
 let lastDiffSignature = '';
 let gateSeq = 0;
 let gateDebounceTimer = null;
+let diffStatsTimer = null;
 let lastClearedState = null;
 let lastScannedKey = '';
 let lastFocusedBeforeModal = null;
@@ -209,6 +235,7 @@ let answers = {};
 let cardModes = {};
 let cardEditText = {};
 let cardKeepReason = {};
+let collapsedClaimIds = new Set();
 
 function clarityKeyForIssue(issue) {
   return 'clarity:' + issue.rule + ':' + String(issue.sentence || '').trim().toLowerCase().slice(0, 80);
@@ -320,13 +347,26 @@ function loadSampleByKey(choice, autoScan = false) {
   if (choice === 'finding') {
     profileSelect.value = 'finding';
     draftInput.value = SAMPLE_FINDING;
+    if (groundTruthInput) {
+      groundTruthInput.value = SAMPLE_FINDING_GT;
+      if (groundTruthBox) groundTruthBox.open = true;
+    }
   } else if (choice === 'advisory') {
     profileSelect.value = 'finding';
     draftInput.value = SAMPLE_ADVISORY;
+    if (groundTruthInput) {
+      groundTruthInput.value = '';
+      if (groundTruthBox) groundTruthBox.open = false;
+    }
   } else if (choice === 'pr') {
     profileSelect.value = 'pr';
     draftInput.value = SAMPLE_PR;
+    if (groundTruthInput) {
+      groundTruthInput.value = SAMPLE_PR_DIFF;
+      if (groundTruthBox) groundTruthBox.open = true;
+    }
   }
+  updateGroundTruthStatus();
   originalSnapshot = draftInput.value;
   updateWordCount();
   saveDraftToStorage();
@@ -369,10 +409,13 @@ function resetDraftState() {
   lastReplacementRanges = {};
   initialCounts = { tells: 0, bloat: 0 };
   activeHighlightText = '';
+  activeHighlightRange = null;
   activeClaimId = '';
   hasManualFinalEdit = false;
   manualEditNotice.hidden = true;
   if (staleScanNotice) staleScanNotice.hidden = true;
+  if (truncatedNotice) truncatedNotice.hidden = true;
+  if (stageAUndoBar) stageAUndoBar.hidden = true;
   if (claimProgress) claimProgress.textContent = '';
   stageAUndoStack = [];
   dismissedStageA = [];
@@ -380,6 +423,7 @@ function resetDraftState() {
   cardModes = {};
   cardEditText = {};
   cardKeepReason = {};
+  collapsedClaimIds.clear();
   finalOutput.value = '';
   finalStats.textContent = '';
   diffOutputWrap.textContent = '';
@@ -598,8 +642,15 @@ function applyHighlightRanges(textareaEl, backdropEl, text, passiveItems, active
 }
 
 function renderBackdrop(scrollToActive = false) {
-  const passiveItems = (currentAnalysis?.claims || []).map((c) => ({ text: c.text, cls: 'hl-passive' }));
-  const activeItem = activeHighlightText ? { text: activeHighlightText, cls: 'hl-active' } : null;
+  const passiveItems = (currentAnalysis?.claims || []).map((c) => ({
+    text: c.text,
+    start: typeof c.offset === 'number' ? c.offset : undefined,
+    end: typeof c.offset === 'number' ? c.offset + c.text.length : undefined,
+    cls: 'hl-passive',
+  }));
+  const activeItem = activeHighlightRange
+    ? { start: activeHighlightRange.start, end: activeHighlightRange.end, text: activeHighlightText, cls: 'hl-active' }
+    : (activeHighlightText ? { text: activeHighlightText, cls: 'hl-active' } : null);
   applyHighlightRanges(draftInput, editorBackdrop, draftInput.value, passiveItems, activeItem, scrollToActive, syncScroll);
 }
 
@@ -789,7 +840,12 @@ function renderDiffView() {
   diffOutputWrap.appendChild(body);
 }
 
-function updateFinalStats() {
+function scheduleUpdateReviewDiffButton() {
+  clearTimeout(diffStatsTimer);
+  diffStatsTimer = setTimeout(updateReviewDiffButton, 150);
+}
+
+function updateFinalStats(debounceDiff = false) {
   const origWords = countWords(originalSnapshot || draftInput.value);
   const finalWords = countWords(finalOutput.value);
   if (!origWords) {
@@ -806,12 +862,18 @@ function updateFinalStats() {
   const readNote = origSec !== finalSec ? ' | ' + formatReadingTime(origSec) + ' -> ' + formatReadingTime(finalSec) + ' read' : '';
   finalStats.textContent = origWords + ' -> ' + finalWords + ' words' + suffix + readNote;
   if (diffModalStats) diffModalStats.textContent = finalStats.textContent;
-  updateReviewDiffButton();
+  if (debounceDiff) scheduleUpdateReviewDiffButton();
+  else updateReviewDiffButton();
 }
 
-function setActiveHighlight(text, scrollToActive = false, claimId = '') {
+function setActiveHighlight(text, scrollToActive = false, claimId = '', offset = undefined, length = undefined) {
   activeHighlightText = text || '';
   activeClaimId = claimId || '';
+  if (typeof offset === 'number' && typeof length === 'number' && length > 0) {
+    activeHighlightRange = { start: offset, end: offset + length };
+  } else {
+    activeHighlightRange = null;
+  }
   renderBackdrop(scrollToActive);
   renderFinalBackdrop(scrollToActive);
 }
@@ -849,7 +911,7 @@ draftInput.addEventListener('scroll', syncScroll);
 finalOutput.addEventListener('input', () => {
   hasManualFinalEdit = true;
   manualEditNotice.hidden = false;
-  updateFinalStats();
+  updateFinalStats(true);
   renderFinalBackdrop(false);
   if (diffBackdrop && !diffBackdrop.hidden) renderDiffView();
   scheduleEvaluateGate();
@@ -914,9 +976,50 @@ if (rescanBtn) {
 sampleSelect.addEventListener('change', () => {
   const choice = sampleSelect.value;
   if (!choice) return;
-  loadSampleByKey(choice, false);
+  loadSampleByKey(choice, true);
   sampleSelect.value = '';
 });
+
+if (showAllClaimsBtn) {
+  showAllClaimsBtn.addEventListener('click', () => {
+    modeSelect.value = 'strict';
+    runAnalyze(false);
+  });
+}
+
+if (stageAUndoBtn) {
+  stageAUndoBtn.addEventListener('click', async () => {
+    if (stageAUndoStack.length === 0) return;
+    draftInput.value = stageAUndoStack.pop();
+    hasManualFinalEdit = false;
+    manualEditNotice.hidden = true;
+    updateWordCount();
+    saveDraftToStorage();
+    await runAnalyze(true);
+  });
+}
+
+if (shortcutsBtn && shortcutsBar) {
+  shortcutsBtn.addEventListener('click', () => {
+    const nextHidden = !shortcutsBar.hidden;
+    shortcutsBar.hidden = nextHidden;
+    shortcutsBtn.setAttribute('aria-expanded', String(!nextHidden));
+  });
+}
+
+if (compactTabs && mainEl) {
+  for (const btn of compactTabs.querySelectorAll('.compact-tab-btn')) {
+    btn.addEventListener('click', () => {
+      const tab = btn.dataset.compactTab || 'draft';
+      mainEl.dataset.compactTab = tab;
+      for (const other of compactTabs.querySelectorAll('.compact-tab-btn')) {
+        const active = other === btn;
+        other.classList.toggle('active', active);
+        other.setAttribute('aria-pressed', String(active));
+      }
+    });
+  }
+}
 
 resetFinalBtn.addEventListener('click', () => {
   hasManualFinalEdit = false;
@@ -955,9 +1058,18 @@ async function runAnalyze(preserveInitial = false) {
     showError('Paste a draft first before scanning.');
     return;
   }
+  const prevAnswers = { ...answers };
+  const prevModes = { ...cardModes };
+  const prevEditText = { ...cardEditText };
+  const prevKeepReason = { ...cardKeepReason };
+  const prevCollapsed = new Set(collapsedClaimIds);
+  const hadSnapshot = Boolean(originalSnapshot);
   if (!preserveInitial) {
-    resetDraftState();
-    originalSnapshot = text;
+    if (!hadSnapshot) {
+      originalSnapshot = text;
+    }
+    hasManualFinalEdit = false;
+    manualEditNotice.hidden = true;
   }
   showError('');
   analyzeBtn.disabled = true;
@@ -974,14 +1086,47 @@ async function runAnalyze(preserveInitial = false) {
     currentAnalysis = data;
     lastScannedKey = currentScanKey();
     if (staleScanNotice) staleScanNotice.hidden = true;
+    // Migrate previously defended claim answers when claim IDs or exact text still match.
+    const nextAnswers = {};
+    const nextModes = {};
+    const nextEditText = {};
+    const nextKeepReason = {};
+    const nextCollapsed = new Set();
+    for (const c of (data.claims || [])) {
+      if (prevAnswers[c.id]) nextAnswers[c.id] = prevAnswers[c.id];
+      if (prevModes[c.id]) nextModes[c.id] = prevModes[c.id];
+      if (c.id in prevEditText) nextEditText[c.id] = prevEditText[c.id];
+      if (c.id in prevKeepReason) nextKeepReason[c.id] = prevKeepReason[c.id];
+      if (prevCollapsed.has(c.id)) nextCollapsed.add(c.id);
+    }
+    answers = nextAnswers;
+    cardModes = nextModes;
+    cardEditText = nextEditText;
+    cardKeepReason = nextKeepReason;
+    collapsedClaimIds = nextCollapsed;
+
+    if (truncatedNotice && truncatedNoticeText) {
+      const hiddenCount = data.truncatedClaims || 0;
+      if (hiddenCount > 0) {
+        const shown = (data.claims || []).length;
+        truncatedNoticeText.textContent = 'Showing ' + shown + ' of ' + (shown + hiddenCount) + ' claims (' + hiddenCount + ' hidden by current mode).';
+        truncatedNotice.hidden = false;
+      } else {
+        truncatedNotice.hidden = true;
+      }
+    }
     renderClarityBar(data.clarity?.metrics || null);
     if (data.engineInfo) updateEnginePill(data.engineInfo);
     showWarning(data.llmWarning || '');
     if (!preserveInitial) {
       initialCounts = { tells: currentAnalysis.tells.length, bloat: currentAnalysis.bloat.length };
     }
-    activeHighlightText = currentAnalysis.claims[0]?.text || '';
-    activeClaimId = currentAnalysis.claims[0]?.id || '';
+    const firstClaim = currentAnalysis.claims[0];
+    activeHighlightText = firstClaim?.text || '';
+    activeHighlightRange = firstClaim && typeof firstClaim.offset === 'number'
+      ? { start: firstClaim.offset, end: firstClaim.offset + firstClaim.text.length }
+      : null;
+    activeClaimId = firstClaim?.id || '';
     await evaluateGate(false);
     renderResults();
     renderBackdrop(false);
@@ -1001,15 +1146,18 @@ function renderResults() {
   resultsArea.textContent = '';
   if (!currentAnalysis) return;
 
-  // Stage A Card (per-item Fix/Cut + Dismiss + Fix All + Undo)
-  if (currentAnalysis.tells.length > 0 || currentAnalysis.bloat.length > 0 || stageAUndoStack.length > 0) {
+  // AI Tells & Bloat Card (per-item Fix/Cut + Dismiss + Fix All)
+  if (stageAUndoBar) {
+    stageAUndoBar.hidden = !(currentAnalysis.tells.length === 0 && currentAnalysis.bloat.length === 0 && stageAUndoStack.length > 0);
+  }
+  if (currentAnalysis.tells.length > 0 || currentAnalysis.bloat.length > 0) {
     const card = document.createElement('div');
     card.className = 'card amber';
 
     const headerRow = document.createElement('div');
     headerRow.className = 'panel-header';
     const title = document.createElement('strong');
-    title.textContent = 'Stage A: ' + currentAnalysis.tells.length + ' AI tells & ' + currentAnalysis.bloat.length + ' bloat blocks (' + currentAnalysis.bloatPercent + '% padding)';
+    title.textContent = 'AI Tells & Bloat: ' + currentAnalysis.tells.length + ' tells & ' + currentAnalysis.bloat.length + ' bloat blocks (' + currentAnalysis.bloatPercent + '% padding)';
     headerRow.appendChild(title);
 
     const headerBtns = document.createElement('div');
@@ -1065,8 +1213,10 @@ function renderResults() {
       const appendFlagRow = (labelText, highlightText, key, onlyMatch) => {
         const li = document.createElement('li');
         li.className = 'flag-row';
-        li.addEventListener('mouseenter', () => setActiveHighlight(highlightText, false));
-        li.addEventListener('click', () => setActiveHighlight(highlightText, true));
+        const hlLen = onlyMatch.kind === 'bloat' && onlyMatch.sentence ? onlyMatch.sentence.length : (onlyMatch.match ? onlyMatch.match.length : undefined);
+        const hlOff = onlyMatch.kind === 'bloat' ? undefined : onlyMatch.offset;
+        li.addEventListener('mouseenter', () => setActiveHighlight(highlightText, false, '', hlOff, hlLen));
+        li.addEventListener('click', () => setActiveHighlight(highlightText, true, '', hlOff, hlLen));
 
         const textSpan = document.createElement('span');
         textSpan.textContent = labelText;
@@ -1225,7 +1375,7 @@ function renderResults() {
     resultsArea.appendChild(cCard);
   }
 
-  // Stage B Claim Cards (3-mode: Edit sentence | Keep as-is | Cut sentence)
+  // Claim Defense Cards (3-mode: Edit sentence | Keep as-is | Cut sentence)
   const totalClaims = currentAnalysis.claims.length;
   for (let idx = 0; idx < totalClaims; idx += 1) {
     const claim = currentAnalysis.claims[idx];
@@ -1233,14 +1383,26 @@ function renderResults() {
     if (!(claim.id in cardEditText)) cardEditText[claim.id] = claim.text;
     if (!(claim.id in cardKeepReason)) cardKeepReason[claim.id] = '';
 
+    const st = lastReport?.claimStatuses?.[claim.id];
+    const ans = answers[claim.id];
+    const isResolved = Boolean(st?.valid);
+    const isUnverifiedWaiver = isResolved && ans && ans.resolution === 'waived' && (ans.answer || '').trim().length < 4;
+    const isCollapsed = isResolved && collapsedClaimIds.has(claim.id);
+
     const card = document.createElement('div');
-    card.className = 'card cobalt' + (activeHighlightText === claim.text ? ' active-card' : '');
+    card.setAttribute('data-claim-card', claim.id);
+    card.tabIndex = -1;
+    card.className =
+      'card ' +
+      (isResolved ? 'resolved' : 'cobalt') +
+      (isCollapsed ? ' collapsed' : '') +
+      (activeClaimId === claim.id ? ' active-card' : '');
     const highlightThis = (scroll) => {
       for (const el of resultsArea.querySelectorAll('.card.active-card')) {
         el.classList.remove('active-card');
       }
       card.classList.add('active-card');
-      setActiveHighlight(claim.text, scroll, claim.id);
+      setActiveHighlight(claim.text, scroll, claim.id, claim.offset, claim.text.length);
     };
     card.addEventListener('mouseenter', () => highlightThis(false));
     card.addEventListener('focusin', () => highlightThis(true));
@@ -1255,18 +1417,51 @@ function renderResults() {
     if (claim.groundTruthMismatch || claim.diffMismatch) {
       const mm = document.createElement('span');
       mm.className = 'pill mismatch';
-      mm.textContent = 'Not in ground truth';
+      if (Array.isArray(claim.missingEntities) && claim.missingEntities.length > 0) {
+        const preview = claim.missingEntities.slice(0, 2).join(', ');
+        mm.textContent = 'Mismatch: ' + (preview.length > 42 ? preview.slice(0, 40) + '...' : preview);
+        mm.title = claim.missingEntities.join('\n');
+      } else {
+        mm.textContent = 'Not in ground truth';
+      }
       badges.appendChild(mm);
     }
     const status = document.createElement('span');
     status.setAttribute('data-status-for', claim.id);
-    const st = lastReport?.claimStatuses?.[claim.id];
-    status.className = 'pill ' + (st?.valid ? 'pass' : 'amber');
-    status.textContent = st?.valid ? 'Answered' : 'Needs answer';
+    if (isUnverifiedWaiver) {
+      status.className = 'pill amber';
+      status.textContent = 'Waived (unverified)';
+    } else {
+      status.className = 'pill ' + (isResolved ? 'pass' : 'amber');
+      status.textContent = isResolved ? 'Answered' : 'Needs answer';
+    }
     badges.appendChild(status);
+    if (isResolved) {
+      const toggleBtn = document.createElement('button');
+      toggleBtn.type = 'button';
+      toggleBtn.className = 'mini-btn';
+      toggleBtn.textContent = isCollapsed ? 'Expand' : 'Collapse';
+      toggleBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (collapsedClaimIds.has(claim.id)) collapsedClaimIds.delete(claim.id);
+        else collapsedClaimIds.add(claim.id);
+        renderResults();
+      });
+      badges.appendChild(toggleBtn);
+    }
     metaRow.appendChild(label);
     metaRow.appendChild(badges);
     card.appendChild(metaRow);
+
+    if (isCollapsed) {
+      const summary = document.createElement('div');
+      summary.className = 'meta';
+      const actionLabel = ans?.resolution === 'softened' ? 'Cut' : (ans?.resolution === 'waived' ? 'Kept' : 'Edited');
+      summary.textContent = actionLabel + ': "' + claim.text.slice(0, 85) + (claim.text.length > 85 ? '...' : '') + '"';
+      card.appendChild(summary);
+      resultsArea.appendChild(card);
+      continue;
+    }
 
     const q = document.createElement('strong');
     q.textContent = claim.question;
@@ -1293,6 +1488,12 @@ function renderResults() {
       btn.textContent = m.label;
       btn.addEventListener('click', () => {
         cardModes[claim.id] = m.key;
+        collapsedClaimIds.delete(claim.id);
+        activeClaimId = claim.id;
+        activeHighlightText = claim.text;
+        activeHighlightRange = typeof claim.offset === 'number'
+          ? { start: claim.offset, end: claim.offset + claim.text.length }
+          : null;
         if (m.key === 'edit') {
           const val = (cardEditText[claim.id] || claim.text).trim();
           answers[claim.id] = { claimId: claim.id, claimText: claim.text, resolution: 'woven', answer: val, updatedText: val };
@@ -1301,8 +1502,19 @@ function renderResults() {
           answers[claim.id] = { claimId: claim.id, claimText: claim.text, resolution: 'waived', answer: reason, updatedText: '' };
         } else if (m.key === 'cut') {
           answers[claim.id] = { claimId: claim.id, claimText: claim.text, resolution: 'softened', answer: 'cut', updatedText: '' };
+          collapsedClaimIds.add(claim.id);
         }
         renderResults();
+        if (m.key === 'edit') {
+          const el = document.getElementById('claim-edit-' + claim.id);
+          if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+        } else if (m.key === 'keep') {
+          const el = document.getElementById('claim-keep-' + claim.id);
+          if (el) el.focus();
+        } else {
+          const cardEl = resultsArea.querySelector('[data-claim-card="' + claim.id + '"]');
+          if (cardEl) cardEl.focus();
+        }
         evaluateGate(true);
       });
       modeRow.appendChild(btn);
@@ -1735,8 +1947,56 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (diffBackdrop && !diffBackdrop.hidden) closeDiffModal();
     else if (!settingsBackdrop.hidden) closeSettings();
+    return;
   }
   trapModalFocus(e);
+  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+    if (settingsBackdrop.hidden && (!diffBackdrop || diffBackdrop.hidden)) {
+      e.preventDefault();
+      runAnalyze(false);
+    }
+    return;
+  }
+  if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'c') {
+    if (!copyWordBtn.disabled && settingsBackdrop.hidden) {
+      e.preventDefault();
+      copyWordBtn.click();
+    }
+    return;
+  }
+  const tag = document.activeElement?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+  if (!settingsBackdrop.hidden || (diffBackdrop && !diffBackdrop.hidden)) return;
+  if (e.key === '?' && shortcutsBtn) {
+    e.preventDefault();
+    shortcutsBtn.click();
+    return;
+  }
+  const claims = currentAnalysis?.claims || [];
+  if (claims.length === 0) return;
+  const currentIdx = Math.max(0, claims.findIndex((c) => c.id === activeClaimId));
+  if (e.key === 'j' || e.key === 'k') {
+    e.preventDefault();
+    const nextIdx = e.key === 'j'
+      ? Math.min(claims.length - 1, currentIdx + 1)
+      : Math.max(0, currentIdx - 1);
+    const target = claims[nextIdx];
+    activeClaimId = target.id;
+    setActiveHighlight(target.text, true, target.id, target.offset, target.text.length);
+    const cardEl = resultsArea.querySelector('[data-claim-card="' + target.id + '"]');
+    if (cardEl) {
+      for (const el of resultsArea.querySelectorAll('.card.active-card')) el.classList.remove('active-card');
+      cardEl.classList.add('active-card');
+      cardEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      cardEl.focus();
+    }
+  } else if (e.key === 'e' || e.key === 'v' || e.key === 'x') {
+    const target = claims[currentIdx];
+    const cardEl = resultsArea.querySelector('[data-claim-card="' + target.id + '"]');
+    const wantLabel = e.key === 'e' ? 'Edit sentence' : (e.key === 'v' ? 'Keep as-is' : 'Cut sentence');
+    const btn = cardEl && [...cardEl.querySelectorAll('button.chip')].find((b) => b.textContent === wantLabel);
+    if (btn) { e.preventDefault(); btn.click(); }
+  }
 });
 settingProvider.addEventListener('change', syncSettingsVisibility);
 
@@ -1754,7 +2014,21 @@ detectOllamaBtn.addEventListener('click', async () => {
       return;
     }
     if (!settingModel.value) settingModel.value = data.models[0];
-    ollamaStatus.textContent = 'Found models: ' + data.models.join(', ');
+    ollamaStatus.textContent = 'Click a model to select:';
+    const pills = document.createElement('div');
+    pills.className = 'model-pills';
+    for (const modelName of data.models) {
+      const mBtn = document.createElement('button');
+      mBtn.type = 'button';
+      mBtn.className = 'mini-btn';
+      mBtn.textContent = modelName;
+      mBtn.addEventListener('click', () => {
+        settingModel.value = modelName;
+        ollamaStatus.textContent = 'Selected model: ' + modelName;
+      });
+      pills.appendChild(mBtn);
+    }
+    ollamaStatus.appendChild(pills);
   } catch (err) {
     ollamaStatus.textContent = err instanceof Error ? err.message : 'Detection failed.';
   }

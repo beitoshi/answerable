@@ -212,6 +212,44 @@ export function computeDiffBlocks(original, updated) {
       i += 1;
     }
 
+    // Split multi-paragraph pure deletions/additions into separate hunks on blank-line boundaries
+    // so deleting two distinct paragraphs reports 2 changes instead of collapsing into 1.
+    const subChunks = [];
+    if ((!addText || !delText) && (delText || addText).includes('\n\n')) {
+      const target = delText || addText;
+      const type = delText ? 'del' : 'add';
+      const pieces = target.split(/(\n{2,})/);
+      for (const piece of pieces) {
+        if (!piece) continue;
+        if (/^\n{2,}$/.test(piece)) {
+          if (subChunks.length > 0) subChunks[subChunks.length - 1].raw += piece;
+          else subChunks.push({ raw: piece, type });
+        } else {
+          subChunks.push({ raw: piece, type });
+        }
+      }
+    }
+
+    if (subChunks.length > 1) {
+      for (const sc of subChunks) {
+        const wCount = countNonWsWords(sc.raw);
+        if (wCount === 0) {
+          blocks.push({ kind: 'unchanged', text: sc.raw, lineCount: tokenizeLines(sc.raw).length });
+          continue;
+        }
+        changedBlocks += 1;
+        if (sc.type === 'del') deletedWords += wCount;
+        else addedWords += wCount;
+        blocks.push({
+          kind: 'changed',
+          parts: [{ type: sc.type, text: sc.raw }],
+          deletedWords: sc.type === 'del' ? wCount : 0,
+          addedWords: sc.type === 'add' ? wCount : 0,
+        });
+      }
+      continue;
+    }
+
     const parts = myersDiff(tokenizeWords(delText), tokenizeWords(addText));
     let blockDelWords = 0;
     let blockAddWords = 0;
