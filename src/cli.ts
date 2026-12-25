@@ -25,6 +25,7 @@ import { analyzeDocxBuffer, annotateDocxBuffer, formatDocxQaReport } from './doc
 import { analyzeDraft, evaluateShipGate, formatGateReport } from './engine.ts';
 import { applyResolutionsToDraft } from './patcher.ts';
 import { loadReceipt, RULE_VERSION, saveReceipt, verifyReceiptForText } from './receipts.ts';
+import { startTeamServer, type TeamTokenEntry } from './team-server.ts';
 import type { AnalysisResult, ClaimResolution, EngagementScope, Mode, Profile, ResolutionType } from './types.ts';
 import { startUiServer } from './ui-server.ts';
 import { validateAnswer } from './validator.ts';
@@ -54,6 +55,7 @@ Usage:
   answerable audit <export-file> [--format auto|sysreptor|pwndoc|dradis|plextrac] [--ground-truth <file>] [--scope <file.json>] [--policy <file.json>] [--quick|--strict] [--ci] [--sign-key <file.key>] [--attestation-out <file.json>] [--signer <name>] [--json|--sarif|--markdown]
   answerable keygen [--out-dir <dir>] [--force] [--json]
   answerable verify <artifact> --attestation <file.json> [--pub-key <file.pub>] [--json]
+  answerable server [--host 127.0.0.1] [--port 8443] [--data-dir ./.answerable-server] [--tokens-file <file.json>] [--policy <file.json>] [--sign-key <file.key>]
   answerable paste [--profile finding] [--ground-truth <file>] [--scope <file.json>] [--policy <file.json>] [--quick|--strict]
   answerable ui [--port 4321]
   answerable --help | --version
@@ -78,6 +80,9 @@ function parseArgs(argv: string[]): {
   signKeyPath?: string;
   attestationOutPath?: string;
   signer?: string;
+  host: string;
+  dataDir: string;
+  tokensFilePath?: string;
   ci: boolean;
   json: boolean;
   sarif: boolean;
@@ -102,11 +107,14 @@ function parseArgs(argv: string[]): {
   let signKeyPath: string | undefined;
   let attestationOutPath: string | undefined;
   let signer: string | undefined;
+  let host = '127.0.0.1';
+  let dataDir = './.answerable-server';
+  let tokensFilePath: string | undefined;
   let ci = false;
   let json = false;
   let sarif = false;
   let markdown = false;
-  let port = 4321;
+  let port = command === 'server' ? 8443 : 4321;
 
   for (let i = 1; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -176,6 +184,18 @@ function parseArgs(argv: string[]): {
       const next = argv[++i];
       if (!next) throw new Error('Missing value for --signer.');
       signer = next;
+    } else if (arg === '--host') {
+      const next = argv[++i];
+      if (!next) throw new Error('Missing value for --host.');
+      host = next;
+    } else if (arg === '--data-dir') {
+      const next = argv[++i];
+      if (!next) throw new Error('Missing value for --data-dir.');
+      dataDir = next;
+    } else if (arg === '--tokens-file') {
+      const next = argv[++i];
+      if (!next) throw new Error('Missing value for --tokens-file.');
+      tokensFilePath = next;
     } else if (arg === '--port') {
       const next = argv[++i];
       port = Number(next) || 4321;
@@ -215,6 +235,9 @@ function parseArgs(argv: string[]): {
     signKeyPath,
     attestationOutPath,
     signer,
+    host,
+    dataDir,
+    tokensFilePath,
     ci,
     json,
     sarif,
@@ -421,6 +444,44 @@ export async function main(argv: string[]): Promise<void> {
 
   if (opts.command === '--version' || opts.command === '-v') {
     console.log(`answerable ${readPackageVersion()}`);
+    return;
+  }
+
+  if (opts.command === 'server') {
+    if (process.env.ANSWERABLE_DISABLE_CLOUD_LLM === undefined) {
+      process.env.ANSWERABLE_DISABLE_CLOUD_LLM = '1';
+    }
+    let tokensRaw: string | undefined;
+    if (opts.tokensFilePath) {
+      tokensRaw = readFileSync(opts.tokensFilePath, 'utf8');
+    } else if (process.env.ANSWERABLE_TEAM_TOKENS) {
+      tokensRaw = process.env.ANSWERABLE_TEAM_TOKENS;
+    }
+    if (!tokensRaw) {
+      throw new Error(
+        'Missing team tokens. Provide --tokens-file <tokens.json> or set ANSWERABLE_TEAM_TOKENS env var.',
+      );
+    }
+    const tokens = JSON.parse(tokensRaw) as TeamTokenEntry[];
+    if (!Array.isArray(tokens)) {
+      throw new Error('Team tokens must be a JSON array of {id, name, role, token|tokenSha256}.');
+    }
+    const { config, policy } = loadEffectiveConfig(opts.policyPath);
+    const disableCloudLlm = process.env.ANSWERABLE_DISABLE_CLOUD_LLM !== '0';
+    const started = await startTeamServer({
+      host: opts.host,
+      port: opts.port,
+      dataDir: opts.dataDir,
+      tokens,
+      policy,
+      config,
+      signingKeyPath: opts.signKeyPath,
+      disableCloudLlm,
+    });
+    console.log(`Answerable Team QA Server listening on http://${started.host}:${started.port}`);
+    console.log(`- Signing key ID: ${started.keyId}`);
+    console.log(`- Policy: ${started.policyName ?? 'none (default rules)'}`);
+    console.log(`- Cloud LLM lock: ${started.cloudLlmDisabled ? 'DISABLED (zero egress)' : 'enabled'}`);
     return;
   }
 
