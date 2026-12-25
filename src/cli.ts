@@ -41,9 +41,9 @@ function readPackageVersion(): string {
     const parsed = JSON.parse(raw) as { version?: unknown };
     return typeof parsed.version === 'string' && parsed.version.trim()
       ? parsed.version.trim()
-      : '0.2.0';
+      : '0.3.0';
   } catch {
-    return '0.2.0';
+    return '0.3.0';
   }
 }
 
