@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { stdin as input, stdout as output } from 'node:process';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
+import { analyzeDocxBuffer, annotateDocxBuffer, formatDocxQaReport } from './docx.ts';
 import { analyzeDraft, evaluateShipGate, formatGateReport } from './engine.ts';
 import { applyResolutionsToDraft } from './patcher.ts';
 import { loadReceipt, RULE_VERSION, saveReceipt, verifyReceiptForText } from './receipts.ts';
@@ -31,6 +32,7 @@ const HELP_TEXT = `Answerable | Writing coach that won't let you ship text you c
 
 Usage:
   answerable check <file|-> [--profile pr|adr|doc|finding|memo|email|commit] [--diff <ref>] [--diff-file <path>] [--ground-truth <file>] [--scope <file.json>] [--quick|--strict] [--ci] [--json]
+  answerable docx <report.docx> [--annotate <out.docx>] [--profile finding] [--ground-truth <file>] [--scope <file.json>] [--quick|--strict] [--ci] [--json]
   answerable paste [--profile finding] [--ground-truth <file>] [--scope <file.json>] [--quick|--strict]
   answerable ui [--port 4321]
   answerable --help | --version
@@ -45,18 +47,20 @@ function parseArgs(argv: string[]): {
   diffFile?: string;
   groundTruthPath?: string;
   scopePath?: string;
+  annotatePath?: string;
   ci: boolean;
   json: boolean;
   port: number;
 } {
   const command = argv[0] ?? '--help';
   let target: string | undefined;
-  let profile: Profile = command === 'paste' ? 'finding' : 'doc';
+  let profile: Profile = command === 'paste' || command === 'docx' ? 'finding' : 'doc';
   let mode: Mode = 'default';
   let diffRef: string | undefined;
   let diffFile: string | undefined;
   let groundTruthPath: string | undefined;
   let scopePath: string | undefined;
+  let annotatePath: string | undefined;
   let ci = false;
   let json = false;
   let port = 4321;
@@ -85,6 +89,10 @@ function parseArgs(argv: string[]): {
       const next = argv[++i];
       if (!next) throw new Error('Missing value for --scope.');
       scopePath = next;
+    } else if (arg === '--annotate') {
+      const next = argv[++i];
+      if (!next) throw new Error('Missing value for --annotate.');
+      annotatePath = next;
     } else if (arg === '--port') {
       const next = argv[++i];
       port = Number(next) || 4321;
@@ -105,7 +113,7 @@ function parseArgs(argv: string[]): {
     }
   }
 
-  return { command, target, profile, mode, diffRef, diffFile, groundTruthPath, scopePath, ci, json, port };
+  return { command, target, profile, mode, diffRef, diffFile, groundTruthPath, scopePath, annotatePath, ci, json, port };
 }
 
 function loadGitDiff(diffRef?: string, diffFile?: string): string | undefined {
@@ -301,6 +309,43 @@ export async function main(argv: string[]): Promise<void> {
     const { port } = await startUiServer(opts.port);
     console.log(`Answerable local Paste-to-Word workbench running at http://127.0.0.1:${port}`);
     console.log('Press Ctrl+C to stop.');
+    return;
+  }
+
+  if (opts.command === 'docx') {
+    if (!opts.target) {
+      throw new Error('Missing file argument. Usage: answerable docx <report.docx>');
+    }
+    const docxBuffer = readFileSync(opts.target);
+    const groundTruth = loadGroundTruthFile(opts.groundTruthPath);
+    const scope = loadScopeFile(opts.scopePath);
+    const report = await analyzeDocxBuffer(docxBuffer, {
+      profile: opts.profile,
+      mode: opts.mode,
+      groundTruth,
+      scope,
+    });
+    if (opts.annotatePath) {
+      const annotated = annotateDocxBuffer(docxBuffer, report.comments);
+      writeFileSync(opts.annotatePath, annotated);
+    }
+    if (opts.json) {
+      console.log(
+        JSON.stringify(
+          {
+            ...report,
+            ...(opts.annotatePath ? { annotatedPath: opts.annotatePath } : {}),
+          },
+          null,
+          2,
+        ),
+      );
+    } else {
+      console.log(formatDocxQaReport(report, opts.target, opts.annotatePath));
+    }
+    if (opts.ci && !report.passed) {
+      process.exitCode = 1;
+    }
     return;
   }
 
