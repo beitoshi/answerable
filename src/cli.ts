@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { analyzeDraft, evaluateShipGate, formatGateReport } from './engine.ts';
 import { applyResolutionsToDraft } from './patcher.ts';
 import { loadReceipt, RULE_VERSION, saveReceipt, verifyReceiptForText } from './receipts.ts';
-import type { AnalysisResult, ClaimResolution, Mode, Profile, ResolutionType } from './types.ts';
+import type { AnalysisResult, ClaimResolution, EngagementScope, Mode, Profile, ResolutionType } from './types.ts';
 import { startUiServer } from './ui-server.ts';
 import { validateAnswer } from './validator.ts';
 import { applyQuickToneFixes } from './vale-runner.ts';
@@ -30,8 +30,8 @@ function readPackageVersion(): string {
 const HELP_TEXT = `Answerable | Writing coach that won't let you ship text you can't defend.
 
 Usage:
-  answerable check <file|-> [--profile pr|adr|doc|finding|memo|email|commit] [--diff <ref>] [--diff-file <path>] [--ground-truth <file>] [--quick|--strict] [--ci] [--json]
-  answerable paste [--profile finding] [--quick|--strict]
+  answerable check <file|-> [--profile pr|adr|doc|finding|memo|email|commit] [--diff <ref>] [--diff-file <path>] [--ground-truth <file>] [--scope <file.json>] [--quick|--strict] [--ci] [--json]
+  answerable paste [--profile finding] [--ground-truth <file>] [--scope <file.json>] [--quick|--strict]
   answerable ui [--port 4321]
   answerable --help | --version
 `;
@@ -44,6 +44,7 @@ function parseArgs(argv: string[]): {
   diffRef?: string;
   diffFile?: string;
   groundTruthPath?: string;
+  scopePath?: string;
   ci: boolean;
   json: boolean;
   port: number;
@@ -55,6 +56,7 @@ function parseArgs(argv: string[]): {
   let diffRef: string | undefined;
   let diffFile: string | undefined;
   let groundTruthPath: string | undefined;
+  let scopePath: string | undefined;
   let ci = false;
   let json = false;
   let port = 4321;
@@ -79,6 +81,10 @@ function parseArgs(argv: string[]): {
       const next = argv[++i];
       if (!next) throw new Error('Missing value for --ground-truth.');
       groundTruthPath = next;
+    } else if (arg === '--scope') {
+      const next = argv[++i];
+      if (!next) throw new Error('Missing value for --scope.');
+      scopePath = next;
     } else if (arg === '--port') {
       const next = argv[++i];
       port = Number(next) || 4321;
@@ -99,7 +105,7 @@ function parseArgs(argv: string[]): {
     }
   }
 
-  return { command, target, profile, mode, diffRef, diffFile, groundTruthPath, ci, json, port };
+  return { command, target, profile, mode, diffRef, diffFile, groundTruthPath, scopePath, ci, json, port };
 }
 
 function loadGitDiff(diffRef?: string, diffFile?: string): string | undefined {
@@ -124,6 +130,12 @@ function loadGitDiff(diffRef?: string, diffFile?: string): string | undefined {
 function loadGroundTruthFile(filePath?: string): string | undefined {
   if (!filePath) return undefined;
   return readFileSync(filePath, 'utf8');
+}
+
+function loadScopeFile(filePath?: string): EngagementScope | undefined {
+  if (!filePath) return undefined;
+  const raw = JSON.parse(readFileSync(filePath, 'utf8')) as EngagementScope;
+  return raw && typeof raw === 'object' ? raw : undefined;
 }
 
 function readClipboard(): string {
@@ -183,13 +195,14 @@ async function runInteractiveSession(
   diff?: string,
   groundTruth?: string,
   initialAnalysis?: AnalysisResult,
+  scope?: EngagementScope,
 ): Promise<{ text: string; passed: boolean; resolutions: ClaimResolution[] }> {
   const rl = createInterface({ input, output });
   try {
     let text = initialText;
     const existingReceipt = loadReceipt(fileKey);
     let analysis =
-      initialAnalysis ?? (await analyzeDraft(text, { profile, mode, diff, groundTruth, existingReceipt }));
+      initialAnalysis ?? (await analyzeDraft(text, { profile, mode, diff, groundTruth, scope, existingReceipt }));
     if (analysis.llmWarning) {
       console.warn(`\nNote: ${analysis.llmWarning}`);
     }
@@ -259,7 +272,7 @@ async function runInteractiveSession(
       initialBloat,
       undefined,
       [],
-      { diff, groundTruth },
+      { diff, groundTruth, scope },
     );
     console.log('\n' + formatGateReport(report));
     if (report.passed) {
@@ -297,7 +310,8 @@ export async function main(argv: string[]): Promise<void> {
       throw new Error('Clipboard is empty. Copy AI-generated text first.');
     }
     const groundTruth = loadGroundTruthFile(opts.groundTruthPath);
-    const result = await runInteractiveSession(raw, opts.profile, opts.mode, 'clipboard', undefined, groundTruth);
+    const scope = loadScopeFile(opts.scopePath);
+    const result = await runInteractiveSession(raw, opts.profile, opts.mode, 'clipboard', undefined, groundTruth, undefined, scope);
     if (result.passed) {
       writeClipboard(result.text);
       console.log('\nUpdated text copied to clipboard (ready to paste into Word).');
@@ -316,12 +330,14 @@ export async function main(argv: string[]): Promise<void> {
     const text = isStdin ? readFileSync(0, 'utf8') : readFileSync(opts.target, 'utf8');
     const diff = loadGitDiff(opts.diffRef, opts.diffFile);
     const groundTruth = loadGroundTruthFile(opts.groundTruthPath);
+    const scope = loadScopeFile(opts.scopePath);
     const existingReceipt = isStdin ? null : loadReceipt(opts.target);
     const analysis = await analyzeDraft(text, {
       profile: opts.profile,
       mode: opts.mode,
       diff,
       groundTruth,
+      scope,
       existingReceipt,
     });
 
@@ -342,6 +358,9 @@ export async function main(argv: string[]): Promise<void> {
       if (analysis.tells.length > 0) reasons.push(`${analysis.tells.length} AI tell(s) remaining`);
       if (analysis.bloat.length > 0) reasons.push(`${analysis.bloat.length} bloat block(s) remaining`);
       if (!analysis.groundedSpecifics.passed) reasons.push(`grounded specifics failed: ${analysis.groundedSpecifics.detail}`);
+      if ((analysis.scopeFindings?.length ?? 0) > 0) {
+        reasons.push(`${analysis.scopeFindings!.length} scope/NDA/secret leak(s) detected`);
+      }
       if (mismatchCount > 0) reasons.push(`${mismatchCount} ground-truth/diff mismatch(es)`);
       if (!receiptCheck.valid || receiptCheck.source === 'pr-footer') {
         if (unresolvedClaims > 0) reasons.push(`${unresolvedClaims} unresolved claim(s) without a local defense receipt`);
@@ -392,6 +411,7 @@ export async function main(argv: string[]): Promise<void> {
       diff,
       groundTruth,
       analysis,
+      scope,
     );
     if (!isStdin && result.text !== text) {
       writeFileSync(opts.target, result.text, 'utf8');

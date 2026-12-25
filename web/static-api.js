@@ -2,6 +2,8 @@ import {
   analyzeDraftOffline,
   applyStageAOffline,
   evaluateShipGateOffline,
+  redactSecretsInText,
+  scanScopeAndSecrets,
 } from './engine/engine-core.js';
 
 const STATIC_ENGINE_INFO = {
@@ -61,9 +63,19 @@ export function createStaticApi() {
         mode: payload.mode ?? 'default',
         diff: resolved.diff,
         groundTruth: resolved.groundTruth,
+        scope: payload.scope,
         dismissedStageA: payload.dismissedStageA ?? [],
       });
       return { ...analysis, engineInfo: STATIC_ENGINE_INFO };
+    },
+
+    async redactSecrets(payload) {
+      const text = payload.text ?? '';
+      const findings = scanScopeAndSecrets(text, {
+        profile: payload.profile ?? 'finding',
+        scope: payload.scope,
+      });
+      return redactSecretsInText(text, findings, payload.onlyId);
     },
 
     async applyStageA(payload) {
@@ -90,6 +102,7 @@ export function createStaticApi() {
           dismissedStageA: payload.dismissedStageA ?? [],
           diff: resolved.diff,
           groundTruth: resolved.groundTruth,
+          scope: payload.scope,
           manualText: payload.manualText,
         },
       );

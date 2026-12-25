@@ -7,12 +7,21 @@ import { loadConfig } from './config.ts';
 import {
   analyzeDraft,
   evaluateShipGate,
+  redactSecretsInText,
+  scanScopeAndSecrets,
   stageAKeyForBloat,
   stageAKeyForTell,
 } from './engine.ts';
 import { applyResolutionsWithMap } from './patcher.ts';
 import { resolveLlmConfig } from './llm.ts';
-import type { AnalysisResult, ClaimResolution, LlmProvider, Mode, Profile } from './types.ts';
+import type {
+  AnalysisResult,
+  ClaimResolution,
+  EngagementScope,
+  LlmProvider,
+  Mode,
+  Profile,
+} from './types.ts';
 import { renderWorkbenchHtml } from './ui-html.ts';
 import {
   loadUserSettings,
@@ -249,6 +258,7 @@ export async function handleUiRequest(req: IncomingMessage, res: ServerResponse)
         mode?: Mode;
         diff?: string;
         groundTruth?: string;
+        scope?: EngagementScope;
         dismissedStageA?: string[];
       }>(req);
       const config = loadConfig();
@@ -259,11 +269,28 @@ export async function handleUiRequest(req: IncomingMessage, res: ServerResponse)
         mode: body.mode ?? 'default',
         diff: resolved.diff,
         groundTruth: resolved.groundTruth,
+        scope: body.scope,
         config,
         dismissedStageA: body.dismissedStageA ?? [],
       });
       const engineInfo = sanitizeEffectiveEngineForUi(resolveLlmConfig(), loadUserSettings());
       sendJson(res, 200, { ...analysis, engineInfo });
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/api/redact-secrets') {
+      const body = await readJsonBody<{
+        text: string;
+        profile?: Profile;
+        scope?: EngagementScope;
+        onlyId?: string;
+      }>(req);
+      const text = body.text ?? '';
+      const findings = scanScopeAndSecrets(text, {
+        profile: body.profile ?? 'finding',
+        scope: body.scope,
+      });
+      sendJson(res, 200, redactSecretsInText(text, findings, body.onlyId));
       return;
     }
 
@@ -310,6 +337,7 @@ export async function handleUiRequest(req: IncomingMessage, res: ServerResponse)
         manualText?: string;
         diff?: string;
         groundTruth?: string;
+        scope?: EngagementScope;
       }>(req);
       const { patchedText, replacements, replacementRanges } = applyResolutionsWithMap(
         body.text ?? '',
@@ -330,6 +358,7 @@ export async function handleUiRequest(req: IncomingMessage, res: ServerResponse)
         {
           diff: resolved.diff,
           groundTruth: resolved.groundTruth,
+          scope: body.scope,
           manualText: body.manualText,
         },
       );

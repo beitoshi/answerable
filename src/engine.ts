@@ -2,13 +2,14 @@ import { runBloatScan } from './bloat-scanner.ts';
 import { extractAndTriageClaimsDetailed } from './claims.ts';
 import { clarityKeyForIssue, runClarityScan } from './clarity-core.ts';
 import { loadConfig, type AnswerableConfig } from './config.ts';
-import { evaluateShipGateCore } from './engine-core.ts';
+import { evaluateShipGateCore, redactSecretsInText, scanScopeAndSecrets } from './engine-core.ts';
 import { countWords, hashText } from './parser.ts';
 import { computeSuggestionPatch } from './patcher.ts';
 import type {
   AnalysisResult,
   ClaimResolution,
   DefenseReceipt,
+  EngagementScope,
   LlmConfig,
   Mode,
   Profile,
@@ -19,13 +20,14 @@ import { checkGroundedSpecifics, validateAnswer } from './validator.ts';
 import { stageAKeyForBloat, stageAKeyForTell } from './vale-core.ts';
 import { runTellScan } from './vale-runner.ts';
 
-export { stageAKeyForBloat, stageAKeyForTell };
+export { redactSecretsInText, scanScopeAndSecrets, stageAKeyForBloat, stageAKeyForTell };
 
 export interface AnalyzeOptions {
   profile?: Profile;
   mode?: Mode;
   diff?: string;
   groundTruth?: string;
+  scope?: EngagementScope;
   llmConfig?: LlmConfig;
   existingReceipt?: DefenseReceipt | null;
   config?: AnswerableConfig;
@@ -92,6 +94,7 @@ export async function analyzeDraft(text: string, options: AnalyzeOptions = {}): 
     metrics: rawClarity.metrics,
     issues: rawClarity.issues.filter((i) => !dismissed.has(clarityKeyForIssue(i))),
   };
+  const scopeFindings = scanScopeAndSecrets(text, { profile, scope: options.scope });
 
   return {
     profile,
@@ -105,6 +108,7 @@ export async function analyzeDraft(text: string, options: AnalyzeOptions = {}): 
     claims,
     groundedSpecifics,
     clarity,
+    ...(scopeFindings.length > 0 ? { scopeFindings } : {}),
     groundTruthUsed: Boolean((options.groundTruth || options.diff || '').trim()),
     ...(truncatedClaims > 0 ? { truncatedClaims } : {}),
     ...(llmWarning ? { llmWarning } : {}),
@@ -119,7 +123,7 @@ export function evaluateShipGate(
   initialBloatCount: number = analysis.bloat.length,
   config: AnswerableConfig = loadConfig(),
   dismissedStageA: string[] = [],
-  extra: { diff?: string; groundTruth?: string; manualText?: string } = {},
+  extra: { diff?: string; groundTruth?: string; scope?: EngagementScope; manualText?: string } = {},
 ): ShipGateReport {
   const isManualText = typeof extra.manualText === 'string';
   const targetText = isManualText ? extra.manualText! : text;
@@ -140,6 +144,7 @@ export function evaluateShipGate(
       dismissedStageA,
       diff: extra.diff,
       groundTruth: extra.groundTruth,
+      scope: extra.scope,
       isManualText,
     },
   );
@@ -161,6 +166,9 @@ export function formatGateReport(report: ShipGateReport): string {
     `- Claims triaged: ${report.claimsTriaged} (${report.counts.woven} woven, ${report.counts.recorded} recorded, ${report.counts.softened} softened, ${report.counts.waived} waived, ${report.counts.unsupported} unsupported)`,
     `- Grounded specifics: ${report.groundedSpecifics.passed ? 'PASS' : 'FAIL'} (${report.groundedSpecifics.detail})`,
   ];
+  if ((report.scopeFindingsRemaining ?? 0) > 0) {
+    lines.push(`- Scope & secret guard: FAIL (${report.scopeFindingsRemaining} finding(s) remaining)`);
+  }
   if (report.receiptHash) {
     lines.push(`- Receipt: sha256:${report.receiptHash.slice(0, 12)}...`);
   }
