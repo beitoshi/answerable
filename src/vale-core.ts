@@ -209,6 +209,25 @@ function preserveCase(source: string, replacement: string): string {
   return replacement;
 }
 
+const TECHNICAL_URI_AND_ID_PATTERNS: RegExp[] = [
+  /\b(?:s3|gs|az|ldap|ldaps|smb|ftp|sftp|ssh|ws|wss|file):\/\/[^\s)>\]]+/gi,
+  /\barn:aws(?:-[a-z0-9-]+)?:[a-z0-9-]+:[a-z0-9-]*:\d{0,12}:[^\s)>\]]+/gi,
+  /\b(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+(?:local|internal|corp|lan|home|arpa|com|net|org|io|dev|app|edu|gov|cloud|aws|azure|gcp|uk|de|sg|au|ca|us|info|biz|co|me|xyz)\b/gi,
+  /\b(?:com|org|net|io|dev|app|android|androidx|java|javax)\.[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+\b/g,
+  /\b(?:Cisco\s+Catalyst|Azure\s+AD\s+Seamless\s+SSO|Seamless\s+SSO|landscape\s+orientation|portrait\s+orientation)\b/gi,
+];
+
+function maskIdentifiersForStyle(masked: string): string {
+  let out = masked;
+  for (const re of TECHNICAL_URI_AND_ID_PATTERNS) {
+    out = out.replace(re, (m) => ' '.repeat(m.length));
+  }
+  return out;
+}
+
+const CONCRETE_ASSET_IN_SENTENCE_RE =
+  /(?:\bCVE-\d{4}-\d{4,}\b|\b\d{1,3}(?:\.\d{1,3}){3}(?::\d{1,5})?\b|\/(?:api|v\d+|etc|var|usr|opt|proc|tmp)\/[A-Za-z0-9._/{}-]+|\b[a-z0-9]+-[a-z0-9]+-\d+\b|\b[a-z][a-z0-9_-]*\s+\d+\.\d+(?:\.\d+)?\b)/i;
+
 export function scanTellsWithRules(
   text: string,
   rules: ValeRule[],
@@ -218,6 +237,7 @@ export function scanTellsWithRules(
   const acceptSet = new Set((config.acceptVocab ?? []).map((w) => w.toLowerCase()));
   const directives = parseIgnoreDirectives(text);
   const doc = maskNonProse(text);
+  const styleMasked = maskIdentifiersForStyle(doc.masked);
 
   const matches: TellMatch[] = [];
 
@@ -235,7 +255,7 @@ export function scanTellsWithRules(
       } catch {
         continue;
       }
-      const found = [...doc.masked.matchAll(regex)];
+      const found = [...styleMasked.matchAll(regex)];
       if (found.length > rule.max) {
         for (const m of found) {
           const offset = m.index ?? 0;
@@ -259,9 +279,9 @@ export function scanTellsWithRules(
 
     if (rule.extends === 'repetition') {
       const pattern = rule.alpha
-        ? /\b([A-Za-z]{2,})[ \t]+\1\b/gi
-        : /\b(\S+)[ \t]+\1\b/gi;
-      for (const m of doc.masked.matchAll(pattern)) {
+        ? /(?:^|(?<=[\s([{"']))([A-Za-z]{2,})[ \t]+\1(?=$|[\s.,;:!?)\]}"'])/gi
+        : /(?:^|(?<=[\s([{"']))(\S+)[ \t]+\1(?=$|[\s.,;:!?)\]}"'])/gi;
+      for (const m of styleMasked.matchAll(pattern)) {
         const offset = m.index ?? 0;
         const matchedText = doc.original.slice(offset, offset + m[0].length);
         const repeatedWord = m[1];
@@ -299,7 +319,7 @@ export function scanTellsWithRules(
       } catch {
         continue;
       }
-      for (const m of doc.masked.matchAll(regex)) {
+      for (const m of styleMasked.matchAll(regex)) {
         const offset = m.index ?? 0;
         const matchedText = doc.original.slice(offset, offset + m[0].length);
         const lowerMatch = matchedText.toLowerCase();
@@ -338,7 +358,7 @@ export function scanTellsWithRules(
   const boldListId = 'ai-tells.BoldLeadInList';
   if (!isRuleDisabled(boldListId, 'BoldLeadInList', disabledSet)) {
     const boldListRun = /(?:^[ \t]*(?:[-*]|\d+\.)[ \t]+\*\*[^*\n]+:\*\*.*(?:\n|$)){3,}/gm;
-    for (const m of doc.masked.matchAll(boldListRun)) {
+    for (const m of styleMasked.matchAll(boldListRun)) {
       const offset = m.index ?? 0;
       const pos = offsetToLineCol(doc.lineStarts, offset);
       if (isRuleIgnoredAtLine(directives, pos.line, boldListId)) continue;
@@ -419,6 +439,7 @@ export function scanBloatWithRules(
 ): BloatMatch[] {
   const disabled = new Set((options.disabledRules ?? []).map((r) => r.toLowerCase()));
   const doc = maskNonProse(text);
+  const styleMasked = maskIdentifiersForStyle(doc.masked);
   const directives = parseIgnoreDirectives(text);
   const matches: BloatMatch[] = [];
   const seenSentences = new Set<string>();
@@ -433,12 +454,19 @@ export function scanBloatWithRules(
       } catch {
         continue;
       }
-      for (const m of doc.masked.matchAll(regex)) {
+      for (const m of styleMasked.matchAll(regex)) {
         const offset = m.index ?? 0;
         const pos = offsetToLineCol(doc.lineStarts, offset);
         if (isRuleIgnoredAtLine(directives, pos.line, ruleId)) continue;
 
         const span = extractEnclosingSentenceSpan(doc.original, offset);
+        // Never treat real asset-specific vulnerability descriptions (CVE, IP, host, version, path) as textbook boilerplate.
+        if (
+          /vulnerability/i.test(m[0]) &&
+          CONCRETE_ASSET_IN_SENTENCE_RE.test(span.text)
+        ) {
+          continue;
+        }
         if (seenSentences.has(span.text)) continue;
         seenSentences.add(span.text);
 
@@ -489,7 +517,13 @@ const HEDGING_REPLACEMENTS: Record<string, string> = {
   'may potentially': 'may',
   'might be able to': 'might',
   'might potentially': 'might',
+  'may allow an attacker to': 'can let an attacker',
+  'there is a possibility that': 'possibly,',
 };
+
+const CERTAINTY_SENSITIVE_HEDGES = new Set<string>([
+  'it may be possible for',
+]);
 
 interface TextEdit {
   start: number;
@@ -522,19 +556,16 @@ function computeCapitalizedTailEdit(
     }
   }
 
-  // Handle parenthetical mid-sentence transition like ", furthermore, "
+  // Handle parenthetical mid-sentence transition like ", furthermore, " -> ", " (preserve space before words)
   if (
     actualStart >= 2 &&
     text[actualStart - 2] === ',' &&
     (text[actualStart - 1] === ' ' || text[actualStart - 1] === '\t') &&
-    actualEnd > start &&
-    text[actualEnd - 1] === ' '
+    actualEnd < text.length &&
+    /[.,;:!?]/.test(text[actualEnd])
   ) {
     actualStart -= 1;
-  }
-
-  // Trim preceding horizontal space if removing leaves punctuation right after a space
-  if (
+  } else if (
     actualEnd < text.length &&
     /[.,;:!?]/.test(text[actualEnd]) &&
     actualStart > 0 &&
@@ -730,7 +761,7 @@ export function applyQuickToneFixes(
     if (t.rule === 'ai-tells.StackedHedging') {
       if (lower in HEDGING_REPLACEMENTS) {
         edits.push({ start, end, replacement: preserveCase(actual, HEDGING_REPLACEMENTS[lower]) });
-      } else {
+      } else if (!CERTAINTY_SENSITIVE_HEDGES.has(lower)) {
         edits.push(computeCapitalizedTailEdit(text, start, end, /^[A-Z]/.test(actual), false));
       }
       continue;
@@ -824,6 +855,8 @@ export function applySingleStageAFix(
 
     if (lower in HEDGING_REPLACEMENTS) {
       edit = { start, end, replacement: preserveCase(actual, HEDGING_REPLACEMENTS[lower]) };
+    } else if (lower === 'in order to') {
+      edit = { start, end, replacement: preserveCase(actual, 'to') };
     } else if (target.suggestion) {
       edit = { start, end, replacement: target.suggestion };
     } else if (actual.endsWith(',')) {

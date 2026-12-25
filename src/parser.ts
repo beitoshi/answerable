@@ -127,6 +127,46 @@ export function maskNonProse(text: string): MaskedDocument {
     }
   }
 
+  // 2.5. 4-space indented code blocks (when not a list item and preceded by blank line or indented code)
+  let prevBlankOrIndentedCode = true;
+  for (let i = startLine; i < lineRanges.length; i += 1) {
+    const { start, end } = lineRanges[i];
+    let allMaskedBlank = true;
+    for (let k = start; k < end; k += 1) {
+      if (chars[k] !== ' ' && chars[k] !== '\t' && chars[k] !== '\r') {
+        allMaskedBlank = false;
+        break;
+      }
+    }
+    if (allMaskedBlank) {
+      let origBlank = true;
+      for (let k = start; k < end; k += 1) {
+        if (text[k] !== ' ' && text[k] !== '\t' && text[k] !== '\r') {
+          origBlank = false;
+          break;
+        }
+      }
+      prevBlankOrIndentedCode = origBlank || prevBlankOrIndentedCode;
+      continue;
+    }
+    const isIndented =
+      (end - start >= 4 && text[start] === ' ' && text[start + 1] === ' ' && text[start + 2] === ' ' && text[start + 3] === ' ') ||
+      (end > start && text[start] === '\t');
+    if (isIndented && prevBlankOrIndentedCode) {
+      let p = start;
+      while (p < end && (text[p] === ' ' || text[p] === '\t')) p += 1;
+      const isListMarker =
+        (p + 1 < end && (text[p] === '-' || text[p] === '*' || text[p] === '+') && (text[p + 1] === ' ' || text[p + 1] === '\t')) ||
+        /^\d+\.[ \t]/.test(text.slice(p, Math.min(end, p + 8)));
+      if (!isListMarker) {
+        maskRange(chars, start, end);
+        prevBlankOrIndentedCode = true;
+        continue;
+      }
+    }
+    prevBlankOrIndentedCode = false;
+  }
+
   // 3. HTML comments (<!-- ... -->) in linear time
   let commentPos = 0;
   while (commentPos < len) {
@@ -152,19 +192,58 @@ export function maskNonProse(text: string): MaskedDocument {
     }
   }
 
-  // 5. Inline code spans (single-line linear scan over unmasked backticks)
-  for (let i = startLine; i < lineRanges.length; i += 1) {
-    const { start, end } = lineRanges[i];
-    let pos = start;
-    while (pos < end) {
-      if (chars[pos] !== '`') {
-        pos += 1;
+  // 5. CommonMark inline code spans (supports multi-backtick runs and wraps within a paragraph)
+  let codeCursor = startLine < lineRanges.length ? lineRanges[startLine].start : 0;
+  const unclosedTickLens = new Set<number>();
+  while (codeCursor < len) {
+    if (chars[codeCursor] !== '`') {
+      if (chars[codeCursor] === '\n') {
+        let next = codeCursor + 1;
+        while (next < len && (chars[next] === ' ' || chars[next] === '\t' || chars[next] === '\r')) next += 1;
+        if (next < len && chars[next] === '\n') {
+          unclosedTickLens.clear();
+        }
+      }
+      codeCursor += 1;
+      continue;
+    }
+    let tickRun = 0;
+    while (codeCursor + tickRun < len && chars[codeCursor + tickRun] === '`') {
+      tickRun += 1;
+    }
+    if (unclosedTickLens.has(tickRun)) {
+      codeCursor += tickRun;
+      continue;
+    }
+    // Find matching exact-length closing backtick run before a blank line (paragraph boundary)
+    let search = codeCursor + tickRun;
+    let foundClose = -1;
+    while (search < len) {
+      if (chars[search] === '\n') {
+        let next = search + 1;
+        while (next < len && (chars[next] === ' ' || chars[next] === '\t' || chars[next] === '\r')) next += 1;
+        if (next < len && chars[next] === '\n') break;
+        search += 1;
         continue;
       }
-      const close = chars.indexOf('`', pos + 1);
-      if (close === -1 || close >= end) break;
-      maskRange(chars, pos, close + 1);
-      pos = close + 1;
+      if (chars[search] === '`') {
+        let closeRun = 0;
+        while (search + closeRun < len && chars[search + closeRun] === '`') closeRun += 1;
+        if (closeRun === tickRun) {
+          foundClose = search;
+          break;
+        }
+        search += closeRun;
+        continue;
+      }
+      search += 1;
+    }
+    if (foundClose !== -1) {
+      maskRange(chars, codeCursor, foundClose + tickRun);
+      codeCursor = foundClose + tickRun;
+    } else {
+      unclosedTickLens.add(tickRun);
+      codeCursor += tickRun;
     }
   }
 
@@ -223,14 +302,26 @@ export function maskNonProse(text: string): MaskedDocument {
     }
     let close = -1;
     let cursor = scan;
+    let inQuote = '';
     while (cursor < len) {
       const ch = chars[cursor];
-      if (ch === '>') {
+      if (ch === '"' || ch === "'") {
+        inQuote = inQuote === ch ? '' : (inQuote || ch);
+      } else if (ch === '>' && !inQuote) {
+        // Ignore prose arrows like "<token from header -> observe 200 OK"
+        if (cursor > 0 && chars[cursor - 1] === '-') {
+          break;
+        }
         close = cursor;
         break;
-      }
-      if (ch === '<') {
+      } else if (ch === '<' && !inQuote) {
         break;
+      } else if (ch === '\n' && !inQuote) {
+        // Avoid unclosed "<placeholder" on one line swallowing text on later lines
+        const prev = cursor > 0 && chars[cursor - 1] === '\r' ? chars[cursor - 2] : chars[cursor - 1];
+        if (prev !== '"' && prev !== "'") {
+          break;
+        }
       }
       cursor += 1;
     }
@@ -238,8 +329,8 @@ export function maskNonProse(text: string): MaskedDocument {
       maskRange(chars, tagPos, close + 1);
       tagPos = close + 1;
     } else {
-      // Unclosed '<tag ...' with no '>' before next '<' or EOF: skip ahead safely
-      tagPos = cursor;
+      // Unclosed '<tag ...' with no '>' before next '<', arrow, newline, or EOF: skip safely
+      tagPos = Math.max(tagPos + 1, cursor);
     }
   }
 
@@ -298,10 +389,33 @@ export function parseIgnoreDirectives(text: string): IgnoreDirectives {
   const ignoredLines = new Map<number, Set<string> | '*'>();
   let disabledAll = false;
   const disabledSet = new Set<string>();
+  let fenceChar = '';
+  let fenceLen = 0;
 
   for (let i = 0; i < lines.length; i += 1) {
     const lineNum = i + 1;
     const lineText = lines[i];
+
+    // Skip directives inside fenced code blocks so PoC/HTML samples cannot disable scanning.
+    const trimmed = lineText.replace(/^[ \t]+/, '');
+    if (fenceChar) {
+      let run = 0;
+      while (run < trimmed.length && trimmed[run] === fenceChar) run += 1;
+      if (run >= fenceLen && trimmed.slice(run).trim() === '') {
+        fenceChar = '';
+        fenceLen = 0;
+      }
+      continue;
+    }
+    if (trimmed[0] === '`' || trimmed[0] === '~') {
+      let run = 0;
+      while (run < trimmed.length && trimmed[run] === trimmed[0]) run += 1;
+      if (run >= 3 && !(trimmed[0] === '`' && trimmed.slice(run).includes('`'))) {
+        fenceChar = trimmed[0];
+        fenceLen = run;
+        continue;
+      }
+    }
 
     // Disable directive
     const disableMatch = lineText.match(/<!--\s*answerable-disable(?:\s*:\s*([^>]+?))?\s*-->/i);
