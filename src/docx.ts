@@ -1,7 +1,9 @@
+import type { AnswerableConfig } from './config.ts';
 import { analyzeDraft } from './engine.ts';
 import { countWords } from './parser.ts';
+import { evaluateFirmPolicy } from './policy-core.ts';
 import { scanScopeAndSecrets } from './scope-core.ts';
-import type { EngagementScope, Mode, Profile, ScopeSecurityFinding } from './types.ts';
+import type { EngagementScope, FirmPolicy, Mode, Profile, ScopeSecurityFinding } from './types.ts';
 import { readZip, writeZip } from './zip.ts';
 
 export interface DocxParagraph {
@@ -18,7 +20,7 @@ export interface DocxCommentItem {
   id: number;
   paragraphIndex: number;
   sectionTitle: string;
-  category: 'scope_secret' | 'mismatch' | 'tell' | 'bloat' | 'claim';
+  category: 'scope_secret' | 'mismatch' | 'tell' | 'bloat' | 'claim' | 'policy';
   severity: 'critical' | 'high' | 'medium';
   message: string;
   excerpt: string;
@@ -38,6 +40,7 @@ export interface DocxSectionReport {
   mismatches: number;
   claims: number;
   scopeFindings: number;
+  policyViolations: number;
 }
 
 export interface DocxQaReport {
@@ -52,6 +55,7 @@ export interface DocxQaReport {
     mismatches: number;
     claims: number;
     scopeFindings: number;
+    policyViolations: number;
     headerFooterLeaks: number;
   };
   evidenceSummary?: string;
@@ -237,6 +241,8 @@ export async function analyzeDocxBuffer(
     mode?: Mode;
     groundTruth?: string;
     scope?: EngagementScope;
+    policy?: FirmPolicy;
+    config?: AnswerableConfig;
     includeClaims?: boolean;
   } = {},
 ): Promise<DocxQaReport> {
@@ -274,6 +280,7 @@ export async function analyzeDocxBuffer(
 
   const sections: DocxSectionReport[] = [];
   const comments: DocxCommentItem[] = [];
+  const docTextParts: string[] = [];
   let nextId = 0;
   let evidenceSummary: string | undefined;
 
@@ -300,12 +307,14 @@ export async function analyzeDocxBuffer(
     }
 
     const sectionText = parts.join('');
+    docTextParts.push(sectionText);
     const fallbackPara = nonEmpty[0].index;
     const analysis = await analyzeDraft(sectionText, {
       profile,
       mode,
       groundTruth: options.groundTruth,
       scope: options.scope,
+      config: options.config,
     });
     if (!evidenceSummary && analysis.evidenceSummary) {
       evidenceSummary = analysis.evidenceSummary;
@@ -386,6 +395,23 @@ export async function analyzeDocxBuffer(
       });
     }
 
+    const sectionPolicyViolations = evaluateFirmPolicy(sectionText, options.policy, {
+      profile,
+      skipStructureChecks: true,
+    });
+    for (const pv of sectionPolicyViolations) {
+      const pIdx = findParagraphForOffset(ranges, pv.offset, fallbackPara);
+      comments.push({
+        id: nextId++,
+        paragraphIndex: pIdx,
+        sectionTitle: bucket.title,
+        category: 'policy',
+        severity: pv.severity === 'error' ? 'high' : 'medium',
+        message: `[POLICY: ${pv.ruleId}] ${pv.message}`,
+        excerpt: pv.match ?? pv.message.slice(0, 120),
+      });
+    }
+
     sections.push({
       title: bucket.title,
       paragraphIndices: nonEmpty.map((p) => p.index),
@@ -395,7 +421,32 @@ export async function analyzeDocxBuffer(
       mismatches: mismatchCount,
       claims: regularClaimCount,
       scopeFindings: scopeFindings.length,
+      policyViolations: sectionPolicyViolations.length,
     });
+  }
+
+  // Full-document structural policy checks (requiredSections, requiredMetadata, word count, requireGroundTruth)
+  let docPolicyViolationsCount = 0;
+  if (options.policy) {
+    const combinedText = docTextParts.join('\n\n');
+    const structOnlyPolicy: FirmPolicy = { ...options.policy, bannedTerms: undefined };
+    const docPolicyViolations = evaluateFirmPolicy(combinedText, structOnlyPolicy, {
+      groundTruthUsed: Boolean((options.groundTruth || '').trim()),
+      profile,
+    });
+    docPolicyViolationsCount = docPolicyViolations.filter((v) => v.severity === 'error').length;
+    const anchorPara = paragraphs.find((p) => p.text.trim().length > 0)?.index ?? 0;
+    for (const pv of docPolicyViolations) {
+      comments.push({
+        id: nextId++,
+        paragraphIndex: anchorPara,
+        sectionTitle: 'Document Policy',
+        category: 'policy',
+        severity: pv.severity === 'error' ? 'high' : 'medium',
+        message: `[POLICY: ${pv.ruleId}] ${pv.message}`,
+        excerpt: pv.message.slice(0, 120),
+      });
+    }
   }
 
   // Scan headers and footers for cross-client NDA leaks and secrets.
@@ -418,6 +469,8 @@ export async function analyzeDocxBuffer(
     mismatches: sections.reduce((sum, s) => sum + s.mismatches, 0),
     claims: sections.reduce((sum, s) => sum + s.claims, 0),
     scopeFindings: sections.reduce((sum, s) => sum + s.scopeFindings, 0),
+    policyViolations:
+      sections.reduce((sum, s) => sum + s.policyViolations, 0) + docPolicyViolationsCount,
     headerFooterLeaks: headerFooterFindings.reduce((sum, h) => sum + h.findings.length, 0),
   };
 
@@ -426,6 +479,7 @@ export async function analyzeDocxBuffer(
     totals.bloat === 0 &&
     totals.mismatches === 0 &&
     totals.scopeFindings === 0 &&
+    totals.policyViolations === 0 &&
     totals.headerFooterLeaks === 0;
 
   return {
@@ -639,6 +693,9 @@ export function formatDocxQaReport(
     `- Sections scanned: ${report.sections.length} (${report.totalParagraphs} paragraphs)`,
     `- Tells: ${report.totals.tells} | Bloat: ${report.totals.bloat} | Mismatches: ${report.totals.mismatches} | Claims: ${report.totals.claims}`,
     `- Scope/Secret leaks: ${report.totals.scopeFindings} body, ${report.totals.headerFooterLeaks} header/footer`,
+    ...(report.totals.policyViolations > 0
+      ? [`- Policy violations: ${report.totals.policyViolations}`]
+      : []),
   ];
   if (report.evidenceSummary) {
     lines.push(`- Evidence parsed: ${report.evidenceSummary}`);

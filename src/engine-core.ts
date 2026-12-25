@@ -2,6 +2,7 @@ import { capClaimsForMode, extractDeterministicClaims } from './claims-core.ts';
 import { clarityKeyForIssue, runClarityScan } from './clarity-core.ts';
 import { parseEvidenceArtifacts } from './evidence-core.ts';
 import { countWords, hashText } from './parser.ts';
+import { evaluateFirmPolicy } from './policy-core.ts';
 import {
   applyResolutionsWithMap,
   computeSuggestionPatch,
@@ -15,6 +16,7 @@ import type {
   ClaimResolution,
   ClarityReport,
   EngagementScope,
+  FirmPolicy,
   Mode,
   Profile,
   ResolutionType,
@@ -52,6 +54,7 @@ export interface GateCoreOptions {
   diff?: string;
   groundTruth?: string;
   scope?: EngagementScope;
+  policy?: FirmPolicy;
   isManualText?: boolean;
 }
 
@@ -200,11 +203,20 @@ export function evaluateShipGateCore(
     profile: analysis.profile,
     scope: options.scope,
   });
+  const currentPolicyViolations = evaluateFirmPolicy(text, options.policy, {
+    groundTruthUsed: Boolean((options.groundTruth || options.diff || '').trim() || analysis.groundTruthUsed),
+    profile: analysis.profile,
+  });
+  const policyErrorCount = currentPolicyViolations.filter((v) => v.severity === 'error').length;
+  const waiversBlocked =
+    options.policy?.allowUnverifiedWaivers === false && unverifiedWaivers > 0;
   const passed =
     currentTells.length === 0 &&
     currentBloat.length === 0 &&
     counts.unsupported === 0 &&
     currentScopeFindings.length === 0 &&
+    policyErrorCount === 0 &&
+    !waiversBlocked &&
     groundedSpecifics.passed;
   const gateStatus: ShipGateReport['gateStatus'] = !passed
     ? 'fail'
@@ -230,6 +242,7 @@ export function evaluateShipGateCore(
     claimStatuses,
     unverifiedWaivers,
     scopeFindingsRemaining: currentScopeFindings.length,
+    policyViolationsRemaining: policyErrorCount,
     gateStatus,
     clarityRemaining,
     clarityMetrics: rawClarity.metrics,
@@ -259,6 +272,7 @@ export function analyzeDraftOffline(
     diff?: string;
     groundTruth?: string;
     scope?: EngagementScope;
+    policy?: FirmPolicy;
     dismissedStageA?: string[];
   } = {},
 ): AnalysisResult {
@@ -311,6 +325,11 @@ export function analyzeDraftOffline(
     issues: rawClarity.issues.filter((i) => !dismissed.has(clarityKeyForIssue(i))),
   };
   const scopeFindings = scanScopeAndSecrets(text, { profile, scope: options.scope });
+  const groundTruthUsed = Boolean((options.groundTruth || options.diff || '').trim());
+  const policyViolations = evaluateFirmPolicy(text, options.policy, {
+    groundTruthUsed,
+    profile,
+  });
   const evidenceSummary = options.groundTruth?.trim()
     ? parseEvidenceArtifacts(options.groundTruth).summary || undefined
     : undefined;
@@ -328,7 +347,8 @@ export function analyzeDraftOffline(
     groundedSpecifics,
     clarity,
     ...(scopeFindings.length > 0 ? { scopeFindings } : {}),
-    groundTruthUsed: Boolean((options.groundTruth || options.diff || '').trim()),
+    ...(policyViolations.length > 0 ? { policyViolations } : {}),
+    groundTruthUsed,
     ...(evidenceSummary ? { evidenceSummary } : {}),
     ...(capped.truncatedCount > 0 ? { truncatedClaims: capped.truncatedCount } : {}),
   };
@@ -375,6 +395,7 @@ export function evaluateShipGateOffline(
     diff?: string;
     groundTruth?: string;
     scope?: EngagementScope;
+    policy?: FirmPolicy;
     manualText?: string;
   } = {},
 ): ShipGateReport & PatchedDraftResult {
@@ -407,6 +428,7 @@ export function evaluateShipGateOffline(
       diff: options.diff,
       groundTruth: options.groundTruth,
       scope: options.scope,
+      policy: options.policy,
       isManualText,
     },
   );

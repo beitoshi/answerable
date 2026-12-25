@@ -120,6 +120,40 @@ export interface ScopeSecurityFinding {
   redactedReplacement?: string;
 }
 
+export interface FirmBannedTerm {
+  term: string;
+  replacement?: string;
+  reason?: string;
+  caseSensitive?: boolean;
+}
+
+export interface FirmPolicy {
+  name?: string;
+  version?: string;
+  profile?: Profile;
+  mode?: Mode;
+  disabledRules?: string[];
+  acceptVocab?: string[];
+  extraRulesDirs?: string[];
+  requiredSections?: string[];
+  requiredMetadata?: Array<'severity' | 'cvss' | 'cwe' | 'affected'>;
+  bannedTerms?: FirmBannedTerm[];
+  maxWordCount?: number;
+  minWordCount?: number;
+  allowUnverifiedWaivers?: boolean;
+  requireGroundTruth?: boolean;
+}
+
+export interface PolicyViolation {
+  ruleId: string;
+  severity: 'error' | 'warning';
+  message: string;
+  match?: string;
+  suggestion?: string;
+  line?: number;
+  offset?: number;
+}
+
 export interface ShipGateReport {
   passed: boolean;
   profile: Profile;
@@ -142,6 +176,7 @@ export interface ShipGateReport {
   claimStatuses?: Record<string, { valid: boolean; reason?: string }>;
   unverifiedWaivers?: number;
   scopeFindingsRemaining?: number;
+  policyViolationsRemaining?: number;
   gateStatus?: 'pass_defended' | 'pass_waived' | 'fail';
   clarityRemaining?: number;
   clarityMetrics?: ClarityMetrics;
@@ -164,6 +199,7 @@ export interface AnalysisResult {
   };
   clarity?: ClarityReport;
   scopeFindings?: ScopeSecurityFinding[];
+  policyViolations?: PolicyViolation[];
   groundTruthUsed?: boolean;
   evidenceSummary?: string;
   truncatedClaims?: number;

@@ -22,6 +22,7 @@ export const CORE_ENGINE_MODULES = [
   'claims-core.ts',
   'validator-core.ts',
   'scope-core.ts',
+  'policy-core.ts',
   'patcher.ts',
   'engine-core.ts',
 ] as const;

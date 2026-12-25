@@ -1,7 +1,8 @@
+import type { AnswerableConfig } from './config.ts';
 import { analyzeDraft } from './engine.ts';
 import { countWords } from './parser.ts';
 import { RULE_VERSION } from './receipts.ts';
-import type { EngagementScope, Mode } from './types.ts';
+import type { EngagementScope, FirmPolicy, Mode } from './types.ts';
 import { readZip } from './zip.ts';
 
 export type PlatformFormat = 'sysreptor' | 'pwndoc' | 'dradis' | 'plextrac' | 'auto';
@@ -38,6 +39,7 @@ export interface FindingAuditResult {
   mismatches: number;
   claims: number;
   scopeFindings: number;
+  policyViolations: number;
   issues: AuditIssue[];
 }
 
@@ -56,6 +58,7 @@ export interface EngagementAuditReport {
     mismatches: number;
     claims: number;
     scopeFindings: number;
+    policyViolations: number;
     crossFindingIssues: number;
   };
   evidenceSummary?: string;
@@ -635,6 +638,8 @@ export async function auditPlatformExport(
     mode?: Mode;
     groundTruth?: string;
     scope?: EngagementScope;
+    policy?: FirmPolicy;
+    config?: AnswerableConfig;
   } = {},
 ): Promise<EngagementAuditReport> {
   const mode: Mode = options.mode ?? 'default';
@@ -666,6 +671,8 @@ export async function auditPlatformExport(
       mode,
       groundTruth: options.groundTruth,
       scope: options.scope,
+      policy: options.policy,
+      config: options.config,
     });
     if (!evidenceSummary && analysis.evidenceSummary) {
       evidenceSummary = analysis.evidenceSummary;
@@ -710,12 +717,23 @@ export async function auditPlatformExport(
       });
     }
 
+    const policyViolations = analysis.policyViolations ?? [];
+    for (const pv of policyViolations) {
+      issues.push({
+        ruleId: pv.ruleId,
+        severity: pv.severity,
+        message: `[${f.title}] ${pv.message}`,
+      });
+    }
+
     const scopeCount = analysis.scopeFindings?.length ?? 0;
+    const policyErrorCount = policyViolations.filter((v) => v.severity === 'error').length;
     const passedFinding =
       analysis.tells.length === 0 &&
       analysis.bloat.length === 0 &&
       mismatchCount === 0 &&
-      scopeCount === 0;
+      scopeCount === 0 &&
+      policyErrorCount === 0;
 
     findings.push({
       id: f.id,
@@ -726,6 +744,7 @@ export async function auditPlatformExport(
       mismatches: mismatchCount,
       claims: regularClaimCount,
       scopeFindings: scopeCount,
+      policyViolations: policyErrorCount,
       issues,
     });
   }
@@ -746,6 +765,7 @@ export async function auditPlatformExport(
     mismatches: findings.reduce((sum, f) => sum + f.mismatches, 0),
     claims: findings.reduce((sum, f) => sum + f.claims, 0),
     scopeFindings: findings.reduce((sum, f) => sum + f.scopeFindings, 0),
+    policyViolations: findings.reduce((sum, f) => sum + f.policyViolations, 0),
     crossFindingIssues: crossFindingIssues.length,
   };
 
@@ -755,6 +775,7 @@ export async function auditPlatformExport(
     totals.bloat === 0 &&
     totals.mismatches === 0 &&
     totals.scopeFindings === 0 &&
+    totals.policyViolations === 0 &&
     !hasCrossError;
 
   const passedFindings = findings.filter((f) => f.passed).length;
@@ -778,6 +799,9 @@ export function formatEngagementAuditReport(report: EngagementAuditReport, sourc
     `Answerable Engagement Audit: ${verdict} (${report.platform}: ${sourcePath})`,
     `- Findings: ${report.totalFindings} total (${report.passedFindings} pass, ${report.failedFindings} fail)`,
     `- Tells: ${report.totals.tells} | Bloat: ${report.totals.bloat} | Mismatches: ${report.totals.mismatches} | Scope/Secrets: ${report.totals.scopeFindings}`,
+    ...(report.totals.policyViolations > 0
+      ? [`- Policy violations: ${report.totals.policyViolations}`]
+      : []),
   ];
   if (report.evidenceSummary) {
     lines.push(`- Evidence parsed: ${report.evidenceSummary}`);

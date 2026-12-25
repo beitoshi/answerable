@@ -5,12 +5,14 @@ import { loadConfig, type AnswerableConfig } from './config.ts';
 import { evaluateShipGateCore, redactSecretsInText, scanScopeAndSecrets } from './engine-core.ts';
 import { parseEvidenceArtifacts } from './evidence-core.ts';
 import { countWords, hashText } from './parser.ts';
+import { evaluateFirmPolicy } from './policy-core.ts';
 import { computeSuggestionPatch } from './patcher.ts';
 import type {
   AnalysisResult,
   ClaimResolution,
   DefenseReceipt,
   EngagementScope,
+  FirmPolicy,
   LlmConfig,
   Mode,
   Profile,
@@ -29,6 +31,7 @@ export interface AnalyzeOptions {
   diff?: string;
   groundTruth?: string;
   scope?: EngagementScope;
+  policy?: FirmPolicy;
   llmConfig?: LlmConfig;
   existingReceipt?: DefenseReceipt | null;
   config?: AnswerableConfig;
@@ -96,6 +99,11 @@ export async function analyzeDraft(text: string, options: AnalyzeOptions = {}): 
     issues: rawClarity.issues.filter((i) => !dismissed.has(clarityKeyForIssue(i))),
   };
   const scopeFindings = scanScopeAndSecrets(text, { profile, scope: options.scope });
+  const groundTruthUsed = Boolean((options.groundTruth || options.diff || '').trim());
+  const policyViolations = evaluateFirmPolicy(text, options.policy ?? config.policy, {
+    groundTruthUsed,
+    profile,
+  });
   const evidenceSummary = options.groundTruth?.trim()
     ? parseEvidenceArtifacts(options.groundTruth).summary || undefined
     : undefined;
@@ -113,7 +121,8 @@ export async function analyzeDraft(text: string, options: AnalyzeOptions = {}): 
     groundedSpecifics,
     clarity,
     ...(scopeFindings.length > 0 ? { scopeFindings } : {}),
-    groundTruthUsed: Boolean((options.groundTruth || options.diff || '').trim()),
+    ...(policyViolations.length > 0 ? { policyViolations } : {}),
+    groundTruthUsed,
     ...(evidenceSummary ? { evidenceSummary } : {}),
     ...(truncatedClaims > 0 ? { truncatedClaims } : {}),
     ...(llmWarning ? { llmWarning } : {}),
@@ -128,7 +137,7 @@ export function evaluateShipGate(
   initialBloatCount: number = analysis.bloat.length,
   config: AnswerableConfig = loadConfig(),
   dismissedStageA: string[] = [],
-  extra: { diff?: string; groundTruth?: string; scope?: EngagementScope; manualText?: string } = {},
+  extra: { diff?: string; groundTruth?: string; scope?: EngagementScope; policy?: FirmPolicy; manualText?: string } = {},
 ): ShipGateReport {
   const isManualText = typeof extra.manualText === 'string';
   const targetText = isManualText ? extra.manualText! : text;
@@ -150,6 +159,7 @@ export function evaluateShipGate(
       diff: extra.diff,
       groundTruth: extra.groundTruth,
       scope: extra.scope,
+      policy: extra.policy ?? config.policy,
       isManualText,
     },
   );
@@ -173,6 +183,9 @@ export function formatGateReport(report: ShipGateReport): string {
   ];
   if ((report.scopeFindingsRemaining ?? 0) > 0) {
     lines.push(`- Scope & secret guard: FAIL (${report.scopeFindingsRemaining} finding(s) remaining)`);
+  }
+  if ((report.policyViolationsRemaining ?? 0) > 0) {
+    lines.push(`- Policy gate: FAIL (${report.policyViolationsRemaining} violation(s) remaining)`);
   }
   if (report.receiptHash) {
     lines.push(`- Receipt: sha256:${report.receiptHash.slice(0, 12)}...`);
