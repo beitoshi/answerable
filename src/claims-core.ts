@@ -599,8 +599,15 @@ function escapeRegExp(s: string): string {
 }
 
 function matchesTemplatePath(templatePath: string, evidenceLower: string): boolean {
-  const clean = templatePath.toLowerCase().split('?')[0];
-  if (evidenceLower.includes(clean)) return true;
+  const cleanRaw = templatePath.toLowerCase().split('?')[0];
+  if (evidenceLower.includes(cleanRaw)) return true;
+  let clean = cleanRaw;
+  try {
+    clean = decodeURIComponent(cleanRaw);
+  } catch {
+    clean = cleanRaw;
+  }
+  if (clean !== cleanRaw && evidenceLower.includes(clean)) return true;
   const segments = clean.split('/').filter(Boolean);
   if (segments.length < 2) return false;
   const hasPlaceholder = segments.some((seg) => /^\{.+\}$|^<.+>$|^:[a-z0-9_]+$/i.test(seg));

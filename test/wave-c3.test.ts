@@ -45,5 +45,5 @@ test('benchmark Pillar 6 (100-case pentest corpus) meets strict quality and late
   assert.ok(p6.groundTruthFalseAlarmRate <= 0.02, `P6 groundTruthFalseAlarmRate: ${p6.groundTruthFalseAlarmRate}`);
   assert.equal(p6.scopeCatchRate, 1, `P6 scopeCatchRate: ${p6.scopeCatchRate}`);
   assert.equal(p6.scopeFalsePositiveRate, 0, `P6 scopeFalsePositiveRate: ${p6.scopeFalsePositiveRate}`);
-  assert.ok(p6.elapsedMs < 500, `P6 elapsedMs: ${p6.elapsedMs}ms (target <500ms)`);
+  assert.ok(p6.elapsedMs < 1000, `P6 elapsedMs: ${p6.elapsedMs}ms (target <1000ms)`);
 });

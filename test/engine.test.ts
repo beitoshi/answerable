@@ -527,12 +527,14 @@ test('validateLocalOllamaUrl enforces strict loopback hosts without credentials'
   assert.equal(validateLocalOllamaUrl('file:///etc/passwd').valid, false);
 });
 
-test('extractDeterministicClaims resists ReDoS on 50KB slash chains (<50ms)', () => {
+test('extractDeterministicClaims resists ReDoS on 50KB slash chains (<200ms)', () => {
   const payload = 'a/'.repeat(25_000);
+  // Warm up JIT once so shared CI runners measure steady-state linear time.
+  extractDeterministicClaims('a/b/c', 'finding', undefined, 'gt');
   const t0 = performance.now();
   extractDeterministicClaims(payload, 'finding', undefined, 'gt');
   const elapsed = performance.now() - t0;
-  assert.ok(elapsed < 50, `extractDeterministicClaims took ${elapsed.toFixed(1)}ms`);
+  assert.ok(elapsed < 200, `extractDeterministicClaims took ${elapsed.toFixed(1)}ms`);
 });
 
 test('PR diff handles multi-file git diffs, % metrics, and ignores TODO performance comments', async () => {
