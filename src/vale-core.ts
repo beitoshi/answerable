@@ -412,7 +412,12 @@ function extractEnclosingSentenceSpan(
   return { start, end, text: text.slice(start, end).trim() };
 }
 
-export function scanBloatWithRules(text: string, rules: ValeRule[]): BloatMatch[] {
+export function scanBloatWithRules(
+  text: string,
+  rules: ValeRule[],
+  options: { disabledRules?: string[]; acceptVocab?: string[] } = {},
+): BloatMatch[] {
+  const disabled = new Set((options.disabledRules ?? []).map((r) => r.toLowerCase()));
   const doc = maskNonProse(text);
   const directives = parseIgnoreDirectives(text);
   const matches: BloatMatch[] = [];
@@ -420,6 +425,7 @@ export function scanBloatWithRules(text: string, rules: ValeRule[]): BloatMatch[
 
   for (const rule of rules) {
     const ruleId = `bloat.${rule.name}`;
+    if (disabled.has(ruleId.toLowerCase()) || disabled.has(rule.name.toLowerCase())) continue;
     for (const token of rule.tokens) {
       let regex: RegExp;
       try {
@@ -452,7 +458,7 @@ export function scanBloatWithRules(text: string, rules: ValeRule[]): BloatMatch[
 
   // Deduplicate overlapping matches from the same rule, keeping the longest span (e.g. "delve into" suppresses "delve").
   matches.sort((a, b) => a.offset - b.offset || b.length - a.length);
-  const deduped: TellMatch[] = [];
+  const deduped: BloatMatch[] = [];
   for (const m of matches) {
     const overlapsSameRule = deduped.some(
       (prev) =>

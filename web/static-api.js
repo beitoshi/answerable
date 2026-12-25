@@ -34,6 +34,18 @@ function loadRulesBundle() {
   return bundlePromise;
 }
 
+const UNIFIED_DIFF_RE = /^diff --git |^---\s+\S+\r?\n\+\+\+\s+\S+/m;
+
+function resolveDiffAndGroundTruth(profile, diff, groundTruth) {
+  if (diff && String(diff).trim()) {
+    return { diff, groundTruth };
+  }
+  if (profile === 'pr' && groundTruth && UNIFIED_DIFF_RE.test(groundTruth)) {
+    return { diff: groundTruth, groundTruth };
+  }
+  return { diff, groundTruth };
+}
+
 export function createStaticApi() {
   return {
     async getSettings() {
@@ -42,10 +54,13 @@ export function createStaticApi() {
 
     async analyze(payload) {
       const bundle = await loadRulesBundle();
+      const profile = payload.profile ?? 'finding';
+      const resolved = resolveDiffAndGroundTruth(profile, payload.diff, payload.groundTruth);
       const analysis = analyzeDraftOffline(payload.text ?? '', bundle, {
-        profile: payload.profile ?? 'finding',
+        profile,
         mode: payload.mode ?? 'default',
-        groundTruth: payload.groundTruth,
+        diff: resolved.diff,
+        groundTruth: resolved.groundTruth,
         dismissedStageA: payload.dismissedStageA ?? [],
       });
       return { ...analysis, engineInfo: STATIC_ENGINE_INFO };
@@ -62,6 +77,8 @@ export function createStaticApi() {
 
     async gate(payload) {
       const bundle = await loadRulesBundle();
+      const profile = payload.analysis?.profile ?? 'finding';
+      const resolved = resolveDiffAndGroundTruth(profile, payload.diff, payload.groundTruth);
       return evaluateShipGateOffline(
         payload.text ?? '',
         payload.analysis,
@@ -71,6 +88,9 @@ export function createStaticApi() {
           initialTellsCount: payload.initialTellsCount,
           initialBloatCount: payload.initialBloatCount,
           dismissedStageA: payload.dismissedStageA ?? [],
+          diff: resolved.diff,
+          groundTruth: resolved.groundTruth,
+          manualText: payload.manualText,
         },
       );
     },

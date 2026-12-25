@@ -29,7 +29,22 @@ const ROOT_DIR = join(THIS_DIR, '..');
 const ICON_PATH = join(ROOT_DIR, 'assets', 'icon.jpg');
 const ICON_SVG_PATH = join(ROOT_DIR, 'assets', 'icon.svg');
 const WEB_DIR = join(ROOT_DIR, 'web');
-const MAX_BODY_BYTES = 1_048_576;
+const MAX_BODY_BYTES = 5 * 1024 * 1024;
+const UNIFIED_DIFF_RE = /^diff --git |^---\s+\S+\r?\n\+\+\+\s+\S+/m;
+
+function resolveDiffAndGroundTruth(
+  profile: Profile,
+  diff?: string,
+  groundTruth?: string,
+): { diff?: string; groundTruth?: string } {
+  if (diff && diff.trim()) {
+    return { diff, groundTruth };
+  }
+  if (profile === 'pr' && groundTruth && UNIFIED_DIFF_RE.test(groundTruth)) {
+    return { diff: groundTruth, groundTruth };
+  }
+  return { diff, groundTruth };
+}
 
 const ALLOWED_HOST_RE = /^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/i;
 const ALLOWED_ORIGIN_RE = /^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/i;
@@ -55,10 +70,20 @@ function isAllowedRequest(req: IncomingMessage): { ok: boolean; reason?: string 
     return { ok: false, reason: 'Forbidden host header' };
   }
   const method = req.method ?? 'GET';
-  if (method === 'POST') {
+  const pathname = (req.url ?? '/').split('?')[0];
+  if (method === 'POST' || pathname.startsWith('/api/')) {
     const origin = req.headers?.origin;
     if (typeof origin === 'string' && origin.length > 0 && !ALLOWED_ORIGIN_RE.test(origin)) {
       return { ok: false, reason: 'Forbidden cross-origin request' };
+    }
+    const fetchSite = req.headers?.['sec-fetch-site'];
+    if (
+      typeof fetchSite === 'string' &&
+      fetchSite.length > 0 &&
+      fetchSite !== 'same-origin' &&
+      fetchSite !== 'none'
+    ) {
+      return { ok: false, reason: 'Forbidden cross-site request' };
     }
   }
   return { ok: true };
@@ -68,27 +93,44 @@ function readJsonBody<T>(req: IncomingMessage): Promise<T> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let total = 0;
+    let settled = false;
+    let tooLarge = false;
+    const fail = (message: string, statusCode?: number) => {
+      if (settled) return;
+      settled = true;
+      const err = new Error(message) as Error & { statusCode?: number };
+      if (statusCode) err.statusCode = statusCode;
+      reject(err);
+    };
     req.on('data', (chunk: Buffer) => {
+      if (tooLarge) return;
       total += chunk.length;
       if (total > MAX_BODY_BYTES) {
-        reject(new Error('Request body too large'));
-        req.destroy();
+        tooLarge = true;
+        chunks.length = 0;
+        req.resume();
+        fail('Request body too large', 413);
         return;
       }
       chunks.push(chunk);
     });
     req.on('end', () => {
+      if (settled || tooLarge) return;
       try {
+        settled = true;
         resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')) as T);
       } catch {
-        reject(new Error('Invalid JSON'));
+        fail('Invalid JSON', 400);
       }
     });
-    req.on('error', reject);
+    req.on('error', (err) => {
+      fail(err instanceof Error ? err.message : 'Request stream error', 400);
+    });
   });
 }
 
 function sendJson(res: ServerResponse, status: number, data: unknown): void {
+  if (res.writableEnded || res.destroyed) return;
   res.writeHead(status, {
     ...SECURITY_HEADERS,
     'content-type': 'application/json; charset=utf-8',
@@ -205,14 +247,18 @@ export async function handleUiRequest(req: IncomingMessage, res: ServerResponse)
         text: string;
         profile?: Profile;
         mode?: Mode;
+        diff?: string;
         groundTruth?: string;
         dismissedStageA?: string[];
       }>(req);
       const config = loadConfig();
+      const profile = body.profile ?? 'finding';
+      const resolved = resolveDiffAndGroundTruth(profile, body.diff, body.groundTruth);
       const analysis = await analyzeDraft(body.text ?? '', {
-        profile: body.profile ?? 'finding',
+        profile,
         mode: body.mode ?? 'default',
-        groundTruth: body.groundTruth,
+        diff: resolved.diff,
+        groundTruth: resolved.groundTruth,
         config,
         dismissedStageA: body.dismissedStageA ?? [],
       });
@@ -245,7 +291,7 @@ export async function handleUiRequest(req: IncomingMessage, res: ServerResponse)
         profile: body.profile ?? 'finding',
         config,
       }).filter((t) => !dismissed.has(stageAKeyForTell(t)));
-      const bloat = runBloatScan(text).filter(
+      const bloat = runBloatScan(text, undefined, config).filter(
         (b) => !dismissed.has(stageAKeyForBloat(b)),
       );
       const result = applyQuickToneFixes(text, tells, bloat);
@@ -261,6 +307,9 @@ export async function handleUiRequest(req: IncomingMessage, res: ServerResponse)
         initialTellsCount?: number;
         initialBloatCount?: number;
         dismissedStageA?: string[];
+        manualText?: string;
+        diff?: string;
+        groundTruth?: string;
       }>(req);
       const { patchedText, replacements, replacementRanges } = applyResolutionsWithMap(
         body.text ?? '',
@@ -268,6 +317,8 @@ export async function handleUiRequest(req: IncomingMessage, res: ServerResponse)
         body.resolutions ?? [],
       );
       const config = loadConfig();
+      const profile = body.analysis?.profile ?? 'finding';
+      const resolved = resolveDiffAndGroundTruth(profile, body.diff, body.groundTruth);
       const report = evaluateShipGate(
         patchedText,
         body.analysis,
@@ -276,6 +327,11 @@ export async function handleUiRequest(req: IncomingMessage, res: ServerResponse)
         body.initialBloatCount,
         config,
         body.dismissedStageA ?? [],
+        {
+          diff: resolved.diff,
+          groundTruth: resolved.groundTruth,
+          manualText: body.manualText,
+        },
       );
       sendJson(res, 200, { ...report, patchedText, replacements, replacementRanges });
       return;
@@ -284,11 +340,16 @@ export async function handleUiRequest(req: IncomingMessage, res: ServerResponse)
     sendJson(res, 404, { error: 'Not found' });
   } catch (err) {
     const rawMsg = err instanceof Error ? err.message : 'Bad request';
+    const statusCode =
+      err instanceof Error && typeof (err as Error & { statusCode?: number }).statusCode === 'number'
+        ? (err as Error & { statusCode?: number }).statusCode!
+        : 400;
     const isClientSafe =
       rawMsg === 'Invalid JSON' ||
       rawMsg === 'Request body too large' ||
-      rawMsg.includes('Ollama base URL');
-    sendJson(res, 400, { error: isClientSafe ? rawMsg : 'Bad request' });
+      rawMsg.includes('Ollama base URL') ||
+      rawMsg.includes('Cloud LLM providers are disabled');
+    sendJson(res, statusCode, { error: isClientSafe ? rawMsg : 'Bad request' });
   }
 }
 

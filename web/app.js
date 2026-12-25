@@ -852,6 +852,7 @@ finalOutput.addEventListener('input', () => {
   updateFinalStats();
   renderFinalBackdrop(false);
   if (diffBackdrop && !diffBackdrop.hidden) renderDiffView();
+  scheduleEvaluateGate();
 });
 finalOutput.addEventListener('scroll', syncFinalScroll);
 if (typeof ResizeObserver !== 'undefined') {
@@ -1466,7 +1467,9 @@ async function evaluateGate(scrollToActive = false) {
       resolutions: Object.values(answers),
       initialTellsCount: initialCounts.tells,
       initialBloatCount: initialCounts.bloat,
-      dismissedStageA
+      dismissedStageA,
+      groundTruth: groundTruthInput ? groundTruthInput.value : '',
+      ...(hasManualFinalEdit ? { manualText: finalOutput.value } : {})
     });
     if (seq !== gateSeq) return; // Discard stale out-of-order response
     lastReport = report;
@@ -1690,6 +1693,15 @@ async function openSettings() {
   settingApiKey.value = '';
   try {
     const info = await apiGetSettings();
+    const cloudDisabled = Boolean(info.cloudDisabled);
+    for (const opt of settingProvider.options) {
+      if (opt.value === 'openai' || opt.value === 'anthropic' || opt.value === 'gemini') {
+        opt.disabled = cloudDisabled;
+      }
+    }
+    if (cloudDisabled) {
+      settingsMsg.textContent = 'Cloud LLM providers are disabled by policy (ANSWERABLE_DISABLE_CLOUD_LLM).';
+    }
     settingProvider.value = info.provider || 'none';
     settingBaseUrl.value = info.baseUrl || 'http://127.0.0.1:11434';
     settingModel.value = info.model || '';

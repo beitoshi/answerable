@@ -8,10 +8,15 @@ import {
 } from './patcher.ts';
 import type {
   AnalysisResult,
+  BloatMatch,
+  Claim,
   ClaimResolution,
+  ClarityReport,
   Mode,
   Profile,
+  ResolutionType,
   ShipGateReport,
+  TellMatch,
 } from './types.ts';
 import {
   applyQuickToneFixes,
@@ -22,7 +27,203 @@ import {
   stageAKeyForTell,
   type ValeRule,
 } from './vale-core.ts';
-import { checkGroundedSpecifics, validateAnswerWithScanner } from './validator-core.ts';
+import {
+  checkGroundedSpecifics,
+  validateAnswerWithScanner,
+  type ValidationResult,
+} from './validator-core.ts';
+
+export interface GateScanners {
+  scanTells: (text: string) => TellMatch[];
+  scanBloat: (text: string) => BloatMatch[];
+  validateAnswer: (answer: string, resolution: ResolutionType) => ValidationResult;
+  scanClarity: (text: string) => ClarityReport;
+}
+
+export interface GateCoreOptions {
+  initialTellsCount?: number;
+  initialBloatCount?: number;
+  dismissedStageA?: string[];
+  diff?: string;
+  groundTruth?: string;
+  isManualText?: boolean;
+}
+
+function isBlockingInjectedClaim(claim: Claim): boolean {
+  return Boolean(
+    claim.groundTruthMismatch ||
+      claim.diffMismatch ||
+      claim.category === 'cve' ||
+      claim.category === 'exploit' ||
+      claim.category === 'scope',
+  );
+}
+
+export function evaluateShipGateCore(
+  text: string,
+  analysis: AnalysisResult,
+  resolutions: ClaimResolution[],
+  scanners: GateScanners,
+  options: GateCoreOptions = {},
+): ShipGateReport {
+  const dismissed = new Set(options.dismissedStageA ?? []);
+  const initialTellsCount = options.initialTellsCount ?? analysis.tells.length;
+  const initialBloatCount = options.initialBloatCount ?? analysis.bloat.length;
+
+  const currentTells = scanners
+    .scanTells(text)
+    .filter((t) => !dismissed.has(stageAKeyForTell(t)));
+  const currentBloat = scanners
+    .scanBloat(text)
+    .filter((b) => !dismissed.has(stageAKeyForBloat(b)));
+
+  const counts = {
+    woven: 0,
+    recorded: 0,
+    softened: 0,
+    waived: 0,
+    unsupported: 0,
+  };
+
+  const resolutionById = new Map<string, ClaimResolution>();
+  for (const r of resolutions) {
+    resolutionById.set(r.claimId, r);
+  }
+
+  const claimStatuses: Record<string, { valid: boolean; reason?: string }> = {};
+  let unverifiedWaivers = 0;
+
+  for (const claim of analysis.claims) {
+    const res = resolutionById.get(claim.id) ?? claim.cachedResolution;
+    if (!res) {
+      counts.unsupported += 1;
+      claimStatuses[claim.id] = {
+        valid: false,
+        reason: 'Pick Edit sentence, Keep as-is, or Cut sentence.',
+      };
+      continue;
+    }
+    if (res.resolution === 'woven' && res.updatedText && res.updatedText.trim() === claim.text.trim()) {
+      counts.unsupported += 1;
+      claimStatuses[claim.id] = {
+        valid: false,
+        reason: 'Edit the sentence above or switch to Keep as-is.',
+      };
+      continue;
+    }
+    const isVerifiedCached = res.fromReceipt === true && claim.cachedResolution === res;
+    if (!isVerifiedCached) {
+      const check = scanners.validateAnswer(res.updatedText || res.answer, res.resolution);
+      if (!check.valid) {
+        counts.unsupported += 1;
+        claimStatuses[claim.id] = { valid: false, reason: check.reason };
+        continue;
+      }
+      if (res.resolution === 'waived' && (res.answer || '').trim().length < 4) {
+        unverifiedWaivers += 1;
+      }
+    }
+    claimStatuses[claim.id] = { valid: true };
+    counts[res.resolution] += 1;
+  }
+
+  // Re-scan final text with diff/groundTruth so woven edits and manual Final Output edits cannot sneak in unverified claims.
+  const hasWovenEdit = resolutions.some(
+    (r) => r.resolution === 'woven' && r.updatedText && r.updatedText.trim().length > 0,
+  );
+  if (hasWovenEdit || options.isManualText) {
+    const rescanned = extractDeterministicClaims(
+      text,
+      analysis.profile,
+      options.diff,
+      options.groundTruth,
+    );
+    const originalIds = new Set(analysis.claims.map((orig) => orig.id));
+    const originalTexts = new Set(analysis.claims.map((orig) => orig.text.trim()));
+    const flaggedIds = new Set<string>();
+
+    for (const c of rescanned) {
+      if (!isBlockingInjectedClaim(c)) continue;
+      if (originalIds.has(c.id)) continue;
+
+      const matchingWoven = resolutions.find(
+        (r) =>
+          r.resolution === 'woven' &&
+          r.updatedText &&
+          r.updatedText.trim() !== r.claimText.trim() &&
+          (c.text.includes(r.updatedText.trim()) || r.updatedText.includes(c.text)),
+      );
+
+      if (matchingWoven) {
+        if (!flaggedIds.has(matchingWoven.claimId)) {
+          flaggedIds.add(matchingWoven.claimId);
+          if (claimStatuses[matchingWoven.claimId]?.valid) {
+            counts.woven = Math.max(0, counts.woven - 1);
+            counts.unsupported += 1;
+          }
+          claimStatuses[matchingWoven.claimId] = {
+            valid: false,
+            reason: `Edit introduced an unverified claim: ${c.question}`,
+          };
+        }
+        continue;
+      }
+
+      if (options.isManualText && !originalTexts.has(c.text.trim())) {
+        counts.unsupported += 1;
+      }
+    }
+  }
+
+  const mismatchedSentences = analysis.claims
+    .filter(
+      (c) =>
+        (c.groundTruthMismatch || c.diffMismatch) &&
+        !resolutions.some(
+          (r) => r.claimId === c.id && (r.resolution === 'softened' || r.resolution === 'waived'),
+        ),
+    )
+    .map((c) => c.text);
+  const groundedSpecifics = checkGroundedSpecifics(
+    text,
+    analysis.profile,
+    resolutions,
+    mismatchedSentences,
+  );
+  const passed =
+    currentTells.length === 0 &&
+    currentBloat.length === 0 &&
+    counts.unsupported === 0 &&
+    groundedSpecifics.passed;
+  const gateStatus: ShipGateReport['gateStatus'] = !passed
+    ? 'fail'
+    : unverifiedWaivers > 0
+      ? 'pass_waived'
+      : 'pass_defended';
+
+  const rawClarity = scanners.scanClarity(text);
+  const clarityRemaining = rawClarity.issues.filter(
+    (i) => !dismissed.has(clarityKeyForIssue(i)),
+  ).length;
+
+  return {
+    passed,
+    profile: analysis.profile,
+    tellsRemaining: currentTells.length,
+    tellsFixed: Math.max(0, initialTellsCount - currentTells.length),
+    bloatRemaining: currentBloat.length,
+    bloatFixed: Math.max(0, initialBloatCount - currentBloat.length),
+    claimsTriaged: analysis.claims.length,
+    counts,
+    groundedSpecifics,
+    claimStatuses,
+    unverifiedWaivers,
+    gateStatus,
+    clarityRemaining,
+    clarityMetrics: rawClarity.metrics,
+    receiptHash: passed ? hashText(text) : undefined,
+  };
+}
 
 export interface RuleBundle {
   aiTells: ValeRule[];
@@ -152,6 +353,9 @@ export function evaluateShipGateOffline(
     initialTellsCount?: number;
     initialBloatCount?: number;
     dismissedStageA?: string[];
+    diff?: string;
+    groundTruth?: string;
+    manualText?: string;
   } = {},
 ): ShipGateReport & PatchedDraftResult {
   const { patchedText, replacements, replacementRanges } = applyResolutionsWithMap(
@@ -160,123 +364,34 @@ export function evaluateShipGateOffline(
     resolutions ?? [],
   );
 
-  const dismissed = new Set(options.dismissedStageA ?? []);
-  const initialTellsCount = options.initialTellsCount ?? analysis.tells.length;
-  const initialBloatCount = options.initialBloatCount ?? analysis.bloat.length;
+  const isManualText = typeof options.manualText === 'string';
+  const targetText = isManualText ? options.manualText! : patchedText;
+  const tellRules = selectTellRules(bundle, analysis.profile);
+  const tellScanFn = (sample: string) => scanTellsWithRules(sample, tellRules);
 
-  const currentTells = scanTellsWithRules(
-    patchedText,
-    selectTellRules(bundle, analysis.profile),
-  ).filter((t) => !dismissed.has(stageAKeyForTell(t)));
-  const currentBloat = scanBloatWithRules(patchedText, bundle.bloat).filter(
-    (b) => !dismissed.has(stageAKeyForBloat(b)),
+  const report = evaluateShipGateCore(
+    targetText,
+    analysis,
+    resolutions ?? [],
+    {
+      scanTells: tellScanFn,
+      scanBloat: (sample: string) => scanBloatWithRules(sample, bundle.bloat),
+      validateAnswer: (answer, resolution) =>
+        validateAnswerWithScanner(answer, resolution, tellScanFn),
+      scanClarity: (sample: string) => runClarityScan(sample),
+    },
+    {
+      initialTellsCount: options.initialTellsCount,
+      initialBloatCount: options.initialBloatCount,
+      dismissedStageA: options.dismissedStageA,
+      diff: options.diff,
+      groundTruth: options.groundTruth,
+      isManualText,
+    },
   );
 
-  const counts = {
-    woven: 0,
-    recorded: 0,
-    softened: 0,
-    waived: 0,
-    unsupported: 0,
-  };
-
-  const resolutionById = new Map<string, ClaimResolution>();
-  for (const r of resolutions) {
-    resolutionById.set(r.claimId, r);
-  }
-
-  const claimStatuses: Record<string, { valid: boolean; reason?: string }> = {};
-  const tellScanFn = (sample: string) => scanTellsWithRules(sample, bundle.aiTells);
-  let unverifiedWaivers = 0;
-
-  for (const claim of analysis.claims) {
-    const res = resolutionById.get(claim.id) ?? claim.cachedResolution;
-    if (!res) {
-      counts.unsupported += 1;
-      claimStatuses[claim.id] = {
-        valid: false,
-        reason: 'Pick Edit sentence, Keep as-is, or Cut sentence.',
-      };
-      continue;
-    }
-    if (res.resolution === 'woven' && res.updatedText && res.updatedText.trim() === claim.text.trim()) {
-      counts.unsupported += 1;
-      claimStatuses[claim.id] = {
-        valid: false,
-        reason: 'Edit the sentence above or switch to Keep as-is.',
-      };
-      continue;
-    }
-    const isVerifiedCached = res.fromReceipt === true && claim.cachedResolution === res;
-    if (!isVerifiedCached) {
-      const check = validateAnswerWithScanner(res.updatedText || res.answer, res.resolution, tellScanFn);
-      if (!check.valid) {
-        counts.unsupported += 1;
-        claimStatuses[claim.id] = { valid: false, reason: check.reason };
-        continue;
-      }
-      if (res.resolution === 'waived' && (res.answer || '').trim().length < 4) {
-        unverifiedWaivers += 1;
-      }
-    }
-    claimStatuses[claim.id] = { valid: true };
-    counts[res.resolution] += 1;
-  }
-
-  const hasWovenEdit = resolutions.some((r) => r.resolution === 'woven' && r.updatedText && r.updatedText.trim().length > 0);
-  if (hasWovenEdit) {
-    const injectedClaims = extractDeterministicClaims(patchedText, analysis.profile).filter((c) => {
-      if (analysis.claims.some((orig) => orig.id === c.id)) return false;
-      const inEditedText = resolutions.some(
-        (r) =>
-          r.resolution === 'woven' &&
-          r.updatedText &&
-          r.updatedText.trim() !== r.claimText.trim() &&
-          (c.text.includes(r.updatedText.trim()) || r.updatedText.includes(c.text)),
-      );
-      return inEditedText && c.priority <= 2;
-    });
-    if (injectedClaims.length > 0) {
-      counts.unsupported += injectedClaims.length;
-    }
-  }
-
-  const mismatchedSentences = analysis.claims
-    .filter((c) => (c.groundTruthMismatch || c.diffMismatch) && !resolutions.some((r) => r.claimId === c.id && (r.resolution === 'softened' || r.resolution === 'waived')))
-    .map((c) => c.text);
-  const groundedSpecifics = checkGroundedSpecifics(patchedText, analysis.profile, resolutions, mismatchedSentences);
-  const passed =
-    currentTells.length === 0 &&
-    currentBloat.length === 0 &&
-    counts.unsupported === 0 &&
-    groundedSpecifics.passed;
-  const gateStatus: ShipGateReport['gateStatus'] = !passed
-    ? 'fail'
-    : unverifiedWaivers > 0
-      ? 'pass_waived'
-      : 'pass_defended';
-
-  const rawClarity = runClarityScan(patchedText);
-  const clarityRemaining = rawClarity.issues.filter(
-    (i) => !dismissed.has(clarityKeyForIssue(i)),
-  ).length;
-
   return {
-    passed,
-    profile: analysis.profile,
-    tellsRemaining: currentTells.length,
-    tellsFixed: Math.max(0, initialTellsCount - currentTells.length),
-    bloatRemaining: currentBloat.length,
-    bloatFixed: Math.max(0, initialBloatCount - currentBloat.length),
-    claimsTriaged: analysis.claims.length,
-    counts,
-    groundedSpecifics,
-    claimStatuses,
-    unverifiedWaivers,
-    gateStatus,
-    clarityRemaining,
-    clarityMetrics: rawClarity.metrics,
-    receiptHash: passed ? hashText(patchedText) : undefined,
+    ...report,
     patchedText,
     replacements,
     replacementRanges,
