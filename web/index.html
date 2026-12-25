@@ -74,6 +74,26 @@
         </summary>
         <textarea id="groundTruthInput" class="ground-truth-textarea" aria-label="Ground truth reference log or git diff" placeholder="Paste git diff, HTTP trace, or raw tool output to cross-check endpoints, files, HTTP codes, CVEs, and commit hashes offline..."></textarea>
       </details>
+      <details id="scopeBox" class="ground-truth-box">
+        <summary>
+          <span>Optional: Engagement Scope &amp; Leak Guard (NDA / Secret Gate)</span>
+          <span id="scopeStatus" class="meta"></span>
+        </summary>
+        <div class="scope-grid">
+          <div>
+            <label class="field-label" for="scopeDomains">Authorized domains</label>
+            <input id="scopeDomains" type="text" placeholder="e.g., acme.com, *.acme.local">
+          </div>
+          <div>
+            <label class="field-label" for="scopeCidrs">Authorized CIDRs / IPs</label>
+            <input id="scopeCidrs" type="text" placeholder="e.g., 10.10.0.0/16">
+          </div>
+          <div>
+            <label class="field-label" for="scopeForbidden">Forbidden prior clients / domains / CIDRs</label>
+            <input id="scopeForbidden" type="text" placeholder="e.g., Globex, globex.internal, 10.99.0.0/16">
+          </div>
+        </div>
+      </details>
       <div class="action-row">
         <button id="clearBtn" type="button">Clear</button>
         <button id="analyzeBtn" class="primary" type="button">Scan Tells, Bloat &amp; Claims</button>

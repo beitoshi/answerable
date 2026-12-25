@@ -173,6 +173,10 @@ const claimProgress = document.getElementById('claimProgress');
 const groundTruthBox = document.getElementById('groundTruthBox');
 const groundTruthInput = document.getElementById('groundTruthInput');
 const groundTruthStatus = document.getElementById('groundTruthStatus');
+const scopeDomains = document.getElementById('scopeDomains');
+const scopeCidrs = document.getElementById('scopeCidrs');
+const scopeForbidden = document.getElementById('scopeForbidden');
+const scopeStatus = document.getElementById('scopeStatus');
 const manualEditNotice = document.getElementById('manualEditNotice');
 const resetFinalBtn = document.getElementById('resetFinalBtn');
 const analyzeBtn = document.getElementById('analyzeBtn');
@@ -304,9 +308,33 @@ function showError(msg) {
   errorBanner.textContent = msg;
 }
 
+function parseScopeList(el) {
+  if (!el || !el.value) return [];
+  return el.value.split(/[,\n]+/).map((s) => s.trim()).filter(Boolean);
+}
+
+function getScopePayload() {
+  const allowedDomains = parseScopeList(scopeDomains);
+  const allowedCidrs = parseScopeList(scopeCidrs);
+  const forbiddenClients = parseScopeList(scopeForbidden);
+  if (allowedDomains.length === 0 && allowedCidrs.length === 0 && forbiddenClients.length === 0) {
+    return undefined;
+  }
+  return { allowedDomains, allowedCidrs, forbiddenClients };
+}
+
+function updateScopeStatus() {
+  if (!scopeStatus) return;
+  const scope = getScopePayload();
+  if (!scope) { scopeStatus.textContent = ''; return; }
+  const count = scope.allowedDomains.length + scope.allowedCidrs.length + scope.forbiddenClients.length;
+  scopeStatus.textContent = count + ' rule' + (count === 1 ? '' : 's');
+}
+
 function currentScanKey() {
   const gt = groundTruthInput ? groundTruthInput.value : '';
-  return profileSelect.value + '\0' + modeSelect.value + '\0' + draftInput.value + '\0' + gt;
+  const sc = getScopePayload();
+  return profileSelect.value + '\0' + modeSelect.value + '\0' + draftInput.value + '\0' + gt + '\0' + JSON.stringify(sc || null);
 }
 
 function setBackgroundInert(isOpen) {
@@ -526,6 +554,18 @@ async function apiAnalyze(payload) {
     return api.analyze(payload);
   }
   return fetchJson('/api/analyze', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+}
+
+async function apiRedactSecrets(payload) {
+  if (IS_STATIC_MODE) {
+    const api = await getStaticApi();
+    return api.redactSecrets(payload);
+  }
+  return fetchJson('/api/redact-secrets', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(payload)
@@ -907,6 +947,14 @@ if (groundTruthInput) {
     scheduleSaveDraft();
   });
 }
+for (const el of [scopeDomains, scopeCidrs, scopeForbidden]) {
+  if (el) {
+    el.addEventListener('input', () => {
+      updateScopeStatus();
+      updateStaleNotice();
+    });
+  }
+}
 draftInput.addEventListener('scroll', syncScroll);
 finalOutput.addEventListener('input', () => {
   hasManualFinalEdit = true;
@@ -1081,6 +1129,7 @@ async function runAnalyze(preserveInitial = false) {
       profile: profileSelect.value,
       mode: modeSelect.value,
       groundTruth: groundTruthInput ? groundTruthInput.value : '',
+      scope: getScopePayload(),
       dismissedStageA
     });
     currentAnalysis = data;
@@ -1145,6 +1194,99 @@ analyzeBtn.addEventListener('click', () => runAnalyze(false));
 function renderResults() {
   resultsArea.textContent = '';
   if (!currentAnalysis) return;
+
+  // Scope, Cross-Client NDA Leak & Secret Redaction Card (blocks export until cleared)
+  const scopeFindings = currentAnalysis.scopeFindings || [];
+  if (scopeFindings.length > 0) {
+    const sCard = document.createElement('div');
+    sCard.className = 'card danger';
+
+    const sHeader = document.createElement('div');
+    sHeader.className = 'panel-header';
+    const sTitle = document.createElement('strong');
+    sTitle.textContent = 'Scope & Secret Guard: ' + scopeFindings.length + ' critical/high issue' + (scopeFindings.length === 1 ? '' : 's') + ' (blocks export)';
+    sHeader.appendChild(sTitle);
+
+    const hasRedactable = scopeFindings.some((f) => f.canRedact);
+    if (hasRedactable) {
+      const redactAllBtn = document.createElement('button');
+      redactAllBtn.type = 'button';
+      redactAllBtn.className = 'mini-btn';
+      redactAllBtn.textContent = 'Redact All Secrets';
+      redactAllBtn.addEventListener('click', async () => {
+        try {
+          const prevDraft = draftInput.value;
+          const res = await apiRedactSecrets({
+            text: prevDraft,
+            profile: profileSelect.value,
+            scope: getScopePayload(),
+          });
+          if (res.text !== prevDraft) stageAUndoStack.push(prevDraft);
+          draftInput.value = res.text;
+          hasManualFinalEdit = false;
+          manualEditNotice.hidden = true;
+          updateWordCount();
+          saveDraftToStorage();
+          await runAnalyze(true);
+        } catch (err) {
+          showError(err instanceof Error ? err.message : 'Failed to redact secrets.');
+        }
+      });
+      sHeader.appendChild(redactAllBtn);
+    }
+    sCard.appendChild(sHeader);
+
+    const sList = document.createElement('ul');
+    sList.className = 'flag-list';
+    for (const f of scopeFindings) {
+      const li = document.createElement('li');
+      li.className = 'flag-row';
+      li.addEventListener('mouseenter', () => setActiveHighlight(f.match, false, '', f.offset, f.length));
+      li.addEventListener('click', () => setActiveHighlight(f.match, true, '', f.offset, f.length));
+
+      const span = document.createElement('span');
+      const tag = f.category === 'cross_client_leak'
+        ? 'NDA Leak'
+        : (f.category === 'unredacted_secret' ? 'Secret' : 'Out of Scope');
+      span.textContent = '[' + tag + ' L' + f.line + '] ' + f.redactedPreview + ' : ' + f.message;
+      li.appendChild(span);
+
+      if (f.canRedact) {
+        const actions = document.createElement('div');
+        actions.className = 'flag-row-actions';
+        const rBtn = document.createElement('button');
+        rBtn.type = 'button';
+        rBtn.className = 'mini-btn';
+        rBtn.textContent = 'Redact';
+        rBtn.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          try {
+            const prevDraft = draftInput.value;
+            const res = await apiRedactSecrets({
+              text: prevDraft,
+              profile: profileSelect.value,
+              scope: getScopePayload(),
+              onlyId: f.id,
+            });
+            if (res.text !== prevDraft) stageAUndoStack.push(prevDraft);
+            draftInput.value = res.text;
+            hasManualFinalEdit = false;
+            manualEditNotice.hidden = true;
+            updateWordCount();
+            saveDraftToStorage();
+            await runAnalyze(true);
+          } catch (err) {
+            showError(err instanceof Error ? err.message : 'Failed to redact secret.');
+          }
+        });
+        actions.appendChild(rBtn);
+        li.appendChild(actions);
+      }
+      sList.appendChild(li);
+    }
+    sCard.appendChild(sList);
+    resultsArea.appendChild(sCard);
+  }
 
   // AI Tells & Bloat Card (per-item Fix/Cut + Dismiss + Fix All)
   if (stageAUndoBar) {
@@ -1681,6 +1823,7 @@ async function evaluateGate(scrollToActive = false) {
       initialBloatCount: initialCounts.bloat,
       dismissedStageA,
       groundTruth: groundTruthInput ? groundTruthInput.value : '',
+      scope: getScopePayload(),
       ...(hasManualFinalEdit ? { manualText: finalOutput.value } : {})
     });
     if (seq !== gateSeq) return; // Discard stale out-of-order response
@@ -1706,9 +1849,10 @@ async function evaluateGate(scrollToActive = false) {
       gateBadge.className = 'pill fail';
       gateBadge.textContent = 'Ship Gate: FAIL';
     }
+    const scopeNote = (report.scopeFindingsRemaining || 0) > 0 ? ' | Leaks/Secrets: ' + report.scopeFindingsRemaining : '';
     const waiverNote = (report.unverifiedWaivers || 0) > 0 ? ' | Unverified waivers: ' + report.unverifiedWaivers : '';
     const clarityNote = (report.clarityRemaining || 0) > 0 ? ' | Clarity: ' + report.clarityRemaining : '';
-    gateDetail.textContent = 'Tells: ' + report.tellsRemaining + ' | Bloat: ' + report.bloatRemaining + ' | Unsupported: ' + report.counts.unsupported + waiverNote + clarityNote + ' | Specifics: ' + (report.groundedSpecifics.passed ? 'PASS' : report.groundedSpecifics.detail);
+    gateDetail.textContent = 'Tells: ' + report.tellsRemaining + ' | Bloat: ' + report.bloatRemaining + ' | Unsupported: ' + report.counts.unsupported + scopeNote + waiverNote + clarityNote + ' | Specifics: ' + (report.groundedSpecifics.passed ? 'PASS' : report.groundedSpecifics.detail);
     if (claimProgress) {
       const totalClaims = currentAnalysis.claims.length;
       const resolvedCount = Math.max(0, totalClaims - report.counts.unsupported);

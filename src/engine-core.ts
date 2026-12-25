@@ -6,18 +6,22 @@ import {
   computeSuggestionPatch,
   type PatchedDraftResult,
 } from './patcher.ts';
+import { redactSecretsInText, scanScopeAndSecrets } from './scope-core.ts';
 import type {
   AnalysisResult,
   BloatMatch,
   Claim,
   ClaimResolution,
   ClarityReport,
+  EngagementScope,
   Mode,
   Profile,
   ResolutionType,
   ShipGateReport,
   TellMatch,
 } from './types.ts';
+
+export { redactSecretsInText, scanScopeAndSecrets };
 import {
   applyQuickToneFixes,
   applySingleStageAFix,
@@ -46,6 +50,7 @@ export interface GateCoreOptions {
   dismissedStageA?: string[];
   diff?: string;
   groundTruth?: string;
+  scope?: EngagementScope;
   isManualText?: boolean;
 }
 
@@ -190,10 +195,15 @@ export function evaluateShipGateCore(
     resolutions,
     mismatchedSentences,
   );
+  const currentScopeFindings = scanScopeAndSecrets(text, {
+    profile: analysis.profile,
+    scope: options.scope,
+  });
   const passed =
     currentTells.length === 0 &&
     currentBloat.length === 0 &&
     counts.unsupported === 0 &&
+    currentScopeFindings.length === 0 &&
     groundedSpecifics.passed;
   const gateStatus: ShipGateReport['gateStatus'] = !passed
     ? 'fail'
@@ -218,6 +228,7 @@ export function evaluateShipGateCore(
     groundedSpecifics,
     claimStatuses,
     unverifiedWaivers,
+    scopeFindingsRemaining: currentScopeFindings.length,
     gateStatus,
     clarityRemaining,
     clarityMetrics: rawClarity.metrics,
@@ -246,6 +257,7 @@ export function analyzeDraftOffline(
     mode?: Mode;
     diff?: string;
     groundTruth?: string;
+    scope?: EngagementScope;
     dismissedStageA?: string[];
   } = {},
 ): AnalysisResult {
@@ -297,6 +309,7 @@ export function analyzeDraftOffline(
     metrics: rawClarity.metrics,
     issues: rawClarity.issues.filter((i) => !dismissed.has(clarityKeyForIssue(i))),
   };
+  const scopeFindings = scanScopeAndSecrets(text, { profile, scope: options.scope });
 
   return {
     profile,
@@ -310,6 +323,7 @@ export function analyzeDraftOffline(
     claims,
     groundedSpecifics,
     clarity,
+    ...(scopeFindings.length > 0 ? { scopeFindings } : {}),
     groundTruthUsed: Boolean((options.groundTruth || options.diff || '').trim()),
     ...(capped.truncatedCount > 0 ? { truncatedClaims: capped.truncatedCount } : {}),
   };
@@ -355,6 +369,7 @@ export function evaluateShipGateOffline(
     dismissedStageA?: string[];
     diff?: string;
     groundTruth?: string;
+    scope?: EngagementScope;
     manualText?: string;
   } = {},
 ): ShipGateReport & PatchedDraftResult {
@@ -386,6 +401,7 @@ export function evaluateShipGateOffline(
       dismissedStageA: options.dismissedStageA,
       diff: options.diff,
       groundTruth: options.groundTruth,
+      scope: options.scope,
       isManualText,
     },
   );

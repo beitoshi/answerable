@@ -98,6 +98,28 @@ export interface ClarityReport {
   issues: ClarityIssue[];
 }
 
+export interface EngagementScope {
+  clientName?: string;
+  allowedDomains?: string[];
+  allowedCidrs?: string[];
+  allowedAwsAccounts?: string[];
+  forbiddenClients?: string[];
+}
+
+export interface ScopeSecurityFinding {
+  id: string;
+  category: 'cross_client_leak' | 'out_of_scope_asset' | 'unredacted_secret';
+  severity: 'critical' | 'high';
+  match: string;
+  redactedPreview: string;
+  message: string;
+  line: number;
+  offset: number;
+  length: number;
+  canRedact?: boolean;
+  redactedReplacement?: string;
+}
+
 export interface ShipGateReport {
   passed: boolean;
   profile: Profile;
@@ -119,6 +141,7 @@ export interface ShipGateReport {
   };
   claimStatuses?: Record<string, { valid: boolean; reason?: string }>;
   unverifiedWaivers?: number;
+  scopeFindingsRemaining?: number;
   gateStatus?: 'pass_defended' | 'pass_waived' | 'fail';
   clarityRemaining?: number;
   clarityMetrics?: ClarityMetrics;
@@ -140,6 +163,7 @@ export interface AnalysisResult {
     detail: string;
   };
   clarity?: ClarityReport;
+  scopeFindings?: ScopeSecurityFinding[];
   groundTruthUsed?: boolean;
   truncatedClaims?: number;
   llmWarning?: string;

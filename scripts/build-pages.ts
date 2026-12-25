@@ -20,6 +20,7 @@ export const CORE_ENGINE_MODULES = [
   'clarity-core.ts',
   'claims-core.ts',
   'validator-core.ts',
+  'scope-core.ts',
   'patcher.ts',
   'engine-core.ts',
 ] as const;

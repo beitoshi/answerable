@@ -471,6 +471,13 @@ textarea {
 }
 
 .card strong { font-size: 14px; line-height: 1.45; color: var(--text); }
+.scope-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.card.danger { border-left: 4px solid var(--danger); background: var(--danger-bg); }
 .card.amber { border-left: 4px solid var(--amber); background: var(--amber-bg); }
 .card.cobalt { border-left: 4px solid var(--cobalt); background: var(--cobalt-bg); }
 .card.resolved { border-left: 4px solid var(--emerald); background: var(--emerald-bg); }
@@ -651,6 +658,7 @@ textarea {
 .pill.fail { background: var(--danger-bg); color: var(--danger-text); }
 .pill.amber { background: var(--amber-bg); color: var(--amber-text); }
 .pill.mismatch { background: var(--danger-bg); color: var(--danger-text); font-size: 11px; padding: 2px 8px; }
+.pill.critical { background: var(--danger); color: #FFFFFF; font-size: 11px; padding: 2px 8px; }
 .card-meta-badges { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 
 .suggestions { display: flex; flex-wrap: wrap; gap: 6px; }
