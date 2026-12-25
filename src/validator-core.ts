@@ -84,7 +84,7 @@ export function checkGroundedSpecifics(
   let cleanText = text;
   for (const excluded of excludedSentences) {
     if (excluded && excluded.trim()) {
-      cleanText = cleanText.replace(excluded, ' ');
+      cleanText = cleanText.replaceAll(excluded, ' ');
     }
   }
 
@@ -97,15 +97,14 @@ export function checkGroundedSpecifics(
     const hasFindingTarget =
       hasEndpointOrPath ||
       /\bCVE-\d{4}-\d{4,7}\b/i.test(cleanText) ||
-      /\.(?:gif|png|jpg|jpeg|pdf|svg|php|js|py|sh|exe|zip)\b/i.test(cleanText) ||
+      /\.(?:gif|png|jpg|jpeg|pdf|svg|php|js|py|sh|exe|zip|xml|db|sqlite|apk|ipa|plist|tf|yaml|yml|json|conf)\b/i.test(cleanText) ||
       /\b(?:\d{1,3}\.){3}\d{1,3}(?:\/\d{1,2}|:\d{1,5})?\b/.test(cleanText) ||
-      /\b(?:arn:aws:|s3:\/\/|mssqlsvc\/|svc_[a-z0-9_]+|spn|kerberoast|ldap|ntlm|rc4-hmac|etype\s*\d+)\b/i.test(cleanText) ||
+      /\b(?:arn:aws:|s3:\/\/|mssqlsvc\/|svc_[a-z0-9_]+|spn|kerberoast|ldap|ntlm|rc4-hmac|etype\s*\d+|androidmanifest\.xml|allowbackup|keychain|bucket|blob|adcs|esc\d{1,2}|krbtgt|ntds\.dit|gpo|domain\s+controller|dc\d+|iam|role\/|aks|eks|gcs|azure|gcp)\b/i.test(cleanText) ||
       /\b(?:upload|endpoint|parameter|header|cookie|imagemagick|graphicsmagick|ghostscript|magic header)\b/i.test(cleanText);
     const hasFindingEvidence =
       hasConcreteEvidence ||
       hasFencedCode ||
-      /\b(?:proof of concept|poc|reproduce|ping\s+-c|shell command|payload|bearer token|impacket|getuserspns|hashcat|nmap|sqlmap|ffuf|netexec|kubectl|aws\s+)\b/i.test(cleanText) ||
-      cleanText.includes("'%!'");
+      /\b(?:reproduce[ds]?|ping\s+-c|shell\s+command|payload|bearer\s+token|impacket|getuserspns|hashcat|nmap|sqlmap|ffuf|netexec|kubectl|aws\s+|adb|frida|jadx|bloodhound|certipy|rubeus|mimikatz|nuclei|gobuster|feroxbuster|mitmproxy|gcloud|az\s+|upload\s+the\s+attached|magic\s+header)\b/i.test(cleanText);
 
     if ((hasFindingTarget && hasFindingEvidence) || hasWovenDetail) {
       return { passed: true, detail: 'Verified target/asset + concrete reproduction or scoped evidence' };
