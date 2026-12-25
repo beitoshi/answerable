@@ -10,37 +10,182 @@ function isSafeLinkUrl(url) {
   return /^(?:https?:\/\/|mailto:)/i.test(url.trim());
 }
 
+function protectInlineCodeSpans(input, renderSpan) {
+  let out = '';
+  let i = 0;
+  while (i < input.length) {
+    if (input[i] !== '`') {
+      out += input[i];
+      i += 1;
+      continue;
+    }
+    let run = 0;
+    while (i + run < input.length && input[i + run] === '`') run += 1;
+    let search = i + run;
+    let close = -1;
+    while (search < input.length) {
+      if (input[search] === '`') {
+        let closeRun = 0;
+        while (search + closeRun < input.length && input[search + closeRun] === '`') closeRun += 1;
+        if (closeRun === run) {
+          close = search;
+          break;
+        }
+        search += closeRun;
+        continue;
+      }
+      search += 1;
+    }
+    if (close !== -1) {
+      let code = input.slice(i + run, close);
+      if (code.length >= 2 && code.startsWith(' ') && code.endsWith(' ') && code.trim().length > 0) {
+        code = code.slice(1, -1);
+      }
+      out += renderSpan(code);
+      i = close + run;
+    } else {
+      out += input.slice(i, i + run);
+      i += run;
+    }
+  }
+  return out;
+}
+
+function stripHtmlCommentsOutsideCode(markdown) {
+  const lines = String(markdown || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+  let inCode = false;
+  let fenceChar = '';
+  let fenceLen = 0;
+  let inComment = false;
+  const out = [];
+
+  for (const line of lines) {
+    const trimmedLeft = line.replace(/^[ \t]+/, '');
+    if (inCode) {
+      out.push(line);
+      let run = 0;
+      while (run < trimmedLeft.length && trimmedLeft[run] === fenceChar) run += 1;
+      if (run >= fenceLen && trimmedLeft.slice(run).trim() === '') {
+        inCode = false;
+        fenceChar = '';
+        fenceLen = 0;
+      }
+      continue;
+    }
+    if (!inComment && (trimmedLeft[0] === '`' || trimmedLeft[0] === '~')) {
+      let run = 0;
+      while (run < trimmedLeft.length && trimmedLeft[run] === trimmedLeft[0]) run += 1;
+      if (run >= 3 && !(trimmedLeft[0] === '`' && trimmedLeft.slice(run).includes('`'))) {
+        inCode = true;
+        fenceChar = trimmedLeft[0];
+        fenceLen = run;
+        out.push(line);
+        continue;
+      }
+    }
+
+    let cleaned = '';
+    let pos = 0;
+    while (pos < line.length) {
+      if (inComment) {
+        const close = line.indexOf('-->', pos);
+        if (close === -1) {
+          pos = line.length;
+          break;
+        }
+        inComment = false;
+        pos = close + 3;
+      } else {
+        const open = line.indexOf('<!--', pos);
+        if (open === -1) {
+          cleaned += line.slice(pos);
+          break;
+        }
+        cleaned += line.slice(pos, open);
+        inComment = true;
+        pos = open + 4;
+      }
+    }
+    if (cleaned.trim() !== '' || (line.trim() === '' && !inComment)) {
+      out.push(cleaned);
+    }
+  }
+  return out.join('\n');
+}
+
 function formatInlineHtml(text) {
-  const codeSpans = [];
+  const protectedTokens = [];
+  const stash = (html) => {
+    const token = `\uE000TOK${protectedTokens.length}\uE000`;
+    protectedTokens.push(html);
+    return token;
+  };
   let out = escapeHtml(text);
 
-  // 1. Protect inline code spans BEFORE bold/italic/link regexes so wildcards like '*' stay intact.
-  out = out.replace(/`([^`\n]+)`/g, (_, code) => {
-    const token = `\uE000CODE${codeSpans.length}\uE000`;
-    codeSpans.push(
+  // 1. Protect multi-backtick inline code spans BEFORE bold/italic/link regexes so wildcards like '*' stay intact.
+  out = protectInlineCodeSpans(out, (code) =>
+    stash(
       `<code style="font-family:Consolas,Menlo,monospace;font-size:10pt;background:#F1F3F4;padding:1px 4px;border-radius:3px;">${code}</code>`,
-    );
-    return token;
-  });
+    ),
+  );
 
-  // 2. Markdown links [label](url) (allow only safe protocols)
+  // 2. Markdown links [label](url) (allow only safe protocols; stash so href wildcards are untouched by emphasis regexes)
   out = out.replace(/\[([^\]\n]+)\]\(([^)\n]+)\)/g, (full, label, rawUrl) => {
     const unescapedUrl = rawUrl.replace(/&amp;/g, '&').replace(/&quot;/g, '"');
     if (!isSafeLinkUrl(unescapedUrl)) return label;
-    return `<a href="${rawUrl.trim()}" style="color:#1D4ED8;text-decoration:underline;">${label}</a>`;
+    return stash(
+      `<a href="${rawUrl.trim()}" style="color:#1D4ED8;text-decoration:underline;">${label}</a>`,
+    );
   });
 
-  // 3. Bold & Italic
-  out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-  out = out.replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
+  // 3. Bold & Italic (require alphanumeric-adjacent boundaries so wildcards like *.acme.com and s3:* stay untouched)
+  out = out.replace(/\*\*([^\s*](?:[^*\n]*[^\s*])?)\*\*/g, '<strong>$1</strong>');
+  out = out.replace(
+    /(^|[\s([{"'])\*([A-Za-z0-9](?:[^*\n]*[A-Za-z0-9.!?])?)\*(?=$|[\s.,;:!?)\]}"'])/g,
+    '$1<em>$2</em>',
+  );
 
-  // 4. Restore protected inline code spans
-  return out.replace(/\uE000CODE(\d+)\uE000/g, (_, idx) => codeSpans[Number(idx)] ?? '');
+  // 4. Restore protected inline code and link tokens
+  return out.replace(/\uE000TOK(\d+)\uE000/g, (_, idx) => protectedTokens[Number(idx)] ?? '');
 }
 
 function splitTableCells(line) {
-  const trimmed = line.trim().replace(/^\|/, '').replace(/\|$/, '');
-  return trimmed.split('|').map((c) => c.trim());
+  const trimmed = line.trim();
+  const start = trimmed.startsWith('|') ? 1 : 0;
+  let end = trimmed.length;
+  if (trimmed.endsWith('|') && !(end >= 2 && trimmed[end - 2] === '\\')) {
+    end -= 1;
+  }
+  const inner = trimmed.slice(start, end);
+  const cells = [];
+  let current = '';
+  let inCodeTicks = 0;
+
+  for (let i = 0; i < inner.length; i += 1) {
+    const ch = inner[i];
+    if (ch === '\\' && i + 1 < inner.length && inner[i + 1] === '|') {
+      current += '|';
+      i += 1;
+      continue;
+    }
+    if (ch === '`') {
+      let run = 0;
+      while (i + run < inner.length && inner[i + run] === '`') run += 1;
+      current += inner.slice(i, i + run);
+      if (inCodeTicks === 0) inCodeTicks = run;
+      else if (inCodeTicks === run) inCodeTicks = 0;
+      i += run - 1;
+      continue;
+    }
+    if (ch === '|' && inCodeTicks === 0) {
+      cells.push(current.trim());
+      current = '';
+      continue;
+    }
+    current += ch;
+  }
+  cells.push(current.trim());
+  return cells;
 }
 
 function isTableSeparatorRow(line) {
@@ -60,7 +205,7 @@ function isTableRow(line) {
  * bold, italic, and protected inline code spans.
  */
 export function markdownToWordHtml(markdown) {
-  const lines = String(markdown || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+  const lines = stripHtmlCommentsOutsideCode(markdown).split('\n');
   const html = [];
   let inCode = false;
   let fenceChar = '';
@@ -120,7 +265,7 @@ export function markdownToWordHtml(markdown) {
       while (run < trimmedLeft.length && trimmedLeft[run] === fenceChar) run += 1;
       if (run >= fenceLen && trimmedLeft.slice(run).trim() === '') {
         html.push(
-          `<pre style="font-family:Consolas,Menlo,monospace;font-size:9.5pt;background:#F1F3F4;border:1px solid #DADCE0;padding:8pt;border-radius:4px;white-space:pre-wrap;margin:0 0 10pt 0;">${escapeHtml(codeLines.join('\n'))}</pre>`,
+          `<pre style="font-family:Consolas,Menlo,monospace;font-size:9.5pt;background:#F1F3F4;border:1px solid #DADCE0;padding:8pt;border-radius:4px;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;margin:0 0 10pt 0;">${escapeHtml(codeLines.join('\n'))}</pre>`,
         );
         codeLines = [];
         inCode = false;
@@ -173,7 +318,12 @@ export function markdownToWordHtml(markdown) {
       const headers = splitTableCells(line);
       const tableRows = [];
       i += 2;
-      while (i < lines.length && lines[i].trim() && lines[i].includes('|')) {
+      while (
+        i < lines.length &&
+        lines[i].trim() &&
+        lines[i].includes('|') &&
+        (lines[i].trim().startsWith('|') || splitTableCells(lines[i]).length >= 2)
+      ) {
         tableRows.push(splitTableCells(lines[i]));
         i += 1;
       }
@@ -197,7 +347,7 @@ export function markdownToWordHtml(markdown) {
               headers
                 .map(
                   (_, colIdx) =>
-                    `<td style="border:1px solid #DADCE0;padding:5pt 8pt;vertical-align:top;">${formatInlineHtml(row[colIdx] ?? '')}</td>`,
+                    `<td style="border:1px solid #DADCE0;padding:5pt 8pt;vertical-align:top;overflow-wrap:anywhere;word-break:break-word;">${formatInlineHtml(row[colIdx] ?? '')}</td>`,
                 )
                 .join('') +
               '</tr>',
@@ -282,7 +432,7 @@ export function markdownToWordHtml(markdown) {
 
   if (inCode && codeLines.length > 0) {
     html.push(
-      `<pre style="font-family:Consolas,Menlo,monospace;font-size:9.5pt;background:#F1F3F4;border:1px solid #DADCE0;padding:8pt;border-radius:4px;white-space:pre-wrap;margin:0 0 10pt 0;">${escapeHtml(codeLines.join('\n'))}</pre>`,
+      `<pre style="font-family:Consolas,Menlo,monospace;font-size:9.5pt;background:#F1F3F4;border:1px solid #DADCE0;padding:8pt;border-radius:4px;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;margin:0 0 10pt 0;">${escapeHtml(codeLines.join('\n'))}</pre>`,
     );
   }
   flushParagraph();
@@ -293,7 +443,7 @@ export function markdownToWordHtml(markdown) {
 }
 
 export function markdownToPlainText(markdown) {
-  const lines = String(markdown || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+  const lines = stripHtmlCommentsOutsideCode(markdown).split('\n');
   const out = [];
   let inCode = false;
   let fenceChar = '';
@@ -330,8 +480,8 @@ export function markdownToPlainText(markdown) {
       .replace(/^#{1,6}\s+/, '')
       .replace(/^\s*>\s?/, '');
 
-    // Protect inline code spans before stripping emphasis markers
-    cleaned = cleaned.replace(/`([^`\n]+)`/g, (_, code) => {
+    // Protect multi-backtick inline code spans before stripping emphasis markers
+    cleaned = protectInlineCodeSpans(cleaned, (code) => {
       const token = `\uE000CODE${codeSpans.length}\uE000`;
       codeSpans.push(code);
       return token;
@@ -339,8 +489,11 @@ export function markdownToPlainText(markdown) {
 
     cleaned = cleaned
       .replace(/\[([^\]\n]+)\]\(([^)\n]+)\)/g, '$1 ($2)')
-      .replace(/\*\*([^*]+)\*\*/g, '$1')
-      .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1$2')
+      .replace(/\*\*([^\s*](?:[^*\n]*[^\s*])?)\*\*/g, '$1')
+      .replace(
+        /(^|[\s([{"'])\*([A-Za-z0-9](?:[^*\n]*[A-Za-z0-9.!?])?)\*(?=$|[\s.,;:!?)\]}"'])/g,
+        '$1$2',
+      )
       .replace(/\uE000CODE(\d+)\uE000/g, (_, idx) => codeSpans[Number(idx)] ?? '');
 
     out.push(cleaned);
