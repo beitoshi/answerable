@@ -1,4 +1,5 @@
 import { capClaimsForMode, extractDeterministicClaims } from './claims-core.ts';
+import { parseEvidenceArtifacts } from './evidence-core.ts';
 import { completeJsonDetailed, resolveLlmConfig } from './llm.ts';
 import { hashText } from './parser.ts';
 import type { Claim, LlmConfig, Mode, Profile } from './types.ts';
@@ -76,7 +77,8 @@ export async function extractAndTriageClaimsDetailed(
       contextParts.push(`<untrusted_diff>\n${options.diff.slice(0, 4000)}\n</untrusted_diff>`);
     }
     if (options.groundTruth?.trim()) {
-      contextParts.push(`<untrusted_ground_truth>\n${options.groundTruth.slice(0, 4000)}\n</untrusted_ground_truth>`);
+      const normalizedGt = parseEvidenceArtifacts(options.groundTruth).normalizedText;
+      contextParts.push(`<untrusted_ground_truth>\n${normalizedGt.slice(0, 12_000)}\n</untrusted_ground_truth>`);
     }
     const userPrompt = `Profile: ${options.profile}\n${contextParts.length ? contextParts.join('\n\n') + '\n\n' : ''}<untrusted_draft>\n${text}\n</untrusted_draft>`;
     const llmResult = await completeJsonDetailed<{ claims?: unknown }>(systemPrompt, userPrompt, config);

@@ -18,6 +18,7 @@ export const CORE_ENGINE_MODULES = [
   'parser.ts',
   'vale-core.ts',
   'clarity-core.ts',
+  'evidence-core.ts',
   'claims-core.ts',
   'validator-core.ts',
   'scope-core.ts',

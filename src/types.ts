@@ -165,6 +165,7 @@ export interface AnalysisResult {
   clarity?: ClarityReport;
   scopeFindings?: ScopeSecurityFinding[];
   groundTruthUsed?: boolean;
+  evidenceSummary?: string;
   truncatedClaims?: number;
   llmWarning?: string;
 }
