@@ -851,7 +851,7 @@ export function extractDeterministicClaims(
     const hasScope = /\b(all services|all microservices|all endpoints|all api|all customer|entire platform|unauthenticated|zero downtime|zero latency|eliminates|modify or delete|at scale|100%\s+backwards?\s+compatible)\b/i.test(normalized);
     const hasExploitImpact =
       profile === 'finding' &&
-      /\b(?:(?:remote|arbitrary)\s+(?:shell\s+)?(?:command|code)\s+execution|shell\s+command\s+execution|(?:os\s+)?command\s+injection|rce|remote shell|privilege escalation|account takeover|arbitrary file|sql\s+injection|sqli|dcsync|domain\s+admin|golden\s+ticket|ssrf|mfa\s+bypass|auth(?:entication)?\s+bypass|stored\s+xss|xxe|container\s+escape)\b/i.test(normalized);
+      /\b(?:(?:remote|arbitrary)\s+(?:shell\s+)?(?:command|code)\s+execution|shell\s+command\s+execution|(?:os\s+)?command\s+injection|rce|remote shell|privilege escalation|account takeover|arbitrary file|sql\s+injection|sqli|dcsync|domain\s+admin|golden\s+ticket|ssrf|mfa\s+bypass|auth(?:entication)?\s+bypass|stored\s+xss|xxe|container\s+escape|cross-tenant\s+(?:read|write|access)|read\s+tenant\s+[a-z0-9_-]+['’]s|ntlm\s+relay|relaying\s+a\s+machine\s+account|offline\s+cracking|cracked\s+(?:[a-z]+\s+){0,2}passwords?|cluster-admin|anonymous\s+requests?|without\s+credentials|app-private\s+files?|physical\s+extraction|exported\s+plaintext|plaintext\s+(?:cached\s+)?pii|default\s+(?:[a-z]+\s+)?credentials?|unsalted\s+(?:md5|sha-?1))\b/i.test(normalized);
     const hasCausal = /\b(reduces|improves|prevents|cuts\s+.+\s+(?:latency|memory|cpu|time|cost|in half)|halves|doubles|speeds up|faster than|only check)\b/i.test(normalized);
     const hasSpeculativeCause =
       profile === 'finding' &&
