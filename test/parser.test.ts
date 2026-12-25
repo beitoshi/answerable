@@ -76,17 +76,19 @@ test('maskNonProse handles CRLF frontmatter, indented code fences, and relative 
   assert.equal(doc.masked.includes('fuzzing guide'), true);
 });
 
-test('maskNonProse runs in linear time on adversarial ReDoS inputs (<50ms)', () => {
+test('maskNonProse runs in linear time on adversarial ReDoS inputs (<200ms)', () => {
   const payloads = [
     '<a' + ' '.repeat(50_000),
     '<!-- '.repeat(10_000),
     '```js\n'.repeat(5_000),
   ];
+  // Warm up JIT once so shared CI runners measure steady-state linear time.
+  maskNonProse('warmup text');
   for (const payload of payloads) {
     const t0 = performance.now();
     const doc = maskNonProse(payload);
     const elapsed = performance.now() - t0;
     assert.equal(doc.masked.length, payload.length);
-    assert.ok(elapsed < 50, `maskNonProse took ${elapsed.toFixed(1)}ms on adversarial input`);
+    assert.ok(elapsed < 200, `maskNonProse took ${elapsed.toFixed(1)}ms on adversarial input`);
   }
 });

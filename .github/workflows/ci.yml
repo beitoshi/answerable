@@ -30,7 +30,7 @@ jobs:
       - name: Run tests
         run: npm test
 
-      - name: Run 5-pillar benchmark scorecard
+      - name: Run 6-pillar benchmark scorecard
         run: npm run benchmark
 
       - name: Build static Pages bundle
