@@ -86,10 +86,14 @@ function saveDraftToStorage() {
   }
 }
 
-function updateGroundTruthStatus() {
+function updateGroundTruthStatus(summary) {
   if (!groundTruthStatus || !groundTruthInput) return;
   const hasGt = groundTruthInput.value.trim().length > 0;
-  groundTruthStatus.textContent = hasGt ? 'Attached' : '';
+  if (!hasGt) {
+    groundTruthStatus.textContent = '';
+    return;
+  }
+  groundTruthStatus.textContent = summary ? 'Attached · ' + summary : 'Attached';
 }
 
 function showWarning(msg) {
@@ -173,6 +177,10 @@ const claimProgress = document.getElementById('claimProgress');
 const groundTruthBox = document.getElementById('groundTruthBox');
 const groundTruthInput = document.getElementById('groundTruthInput');
 const groundTruthStatus = document.getElementById('groundTruthStatus');
+const groundTruthFile = document.getElementById('groundTruthFile');
+const loadGroundTruthFileBtn = document.getElementById('loadGroundTruthFileBtn');
+const groundTruthFileName = document.getElementById('groundTruthFileName');
+const MAX_GROUND_TRUTH_FILE_BYTES = 4.5 * 1024 * 1024;
 const scopeDomains = document.getElementById('scopeDomains');
 const scopeCidrs = document.getElementById('scopeCidrs');
 const scopeForbidden = document.getElementById('scopeForbidden');
@@ -394,6 +402,7 @@ function loadSampleByKey(choice, autoScan = false) {
       if (groundTruthBox) groundTruthBox.open = true;
     }
   }
+  if (groundTruthFileName) groundTruthFileName.textContent = '';
   updateGroundTruthStatus();
   originalSnapshot = draftInput.value;
   updateWordCount();
@@ -947,6 +956,33 @@ if (groundTruthInput) {
     scheduleSaveDraft();
   });
 }
+if (loadGroundTruthFileBtn && groundTruthFile) {
+  loadGroundTruthFileBtn.addEventListener('click', () => {
+    groundTruthFile.click();
+  });
+  groundTruthFile.addEventListener('change', async () => {
+    const file = groundTruthFile.files && groundTruthFile.files[0];
+    if (!file) return;
+    if (file.size > MAX_GROUND_TRUTH_FILE_BYTES) {
+      showError('Evidence file exceeds 4.5 MB limit. Paste or export only the relevant requests/items.');
+      groundTruthFile.value = '';
+      return;
+    }
+    try {
+      const content = await file.text();
+      if (groundTruthInput) groundTruthInput.value = content;
+      if (groundTruthBox) groundTruthBox.open = true;
+      if (groundTruthFileName) groundTruthFileName.textContent = file.name;
+      showError('');
+      updateGroundTruthStatus();
+      updateStaleNotice();
+    } catch {
+      showError('Could not read the selected evidence file.');
+    } finally {
+      groundTruthFile.value = '';
+    }
+  });
+}
 for (const el of [scopeDomains, scopeCidrs, scopeForbidden]) {
   if (el) {
     el.addEventListener('input', () => {
@@ -991,6 +1027,7 @@ clearBtn.addEventListener('click', () => {
   }
   draftInput.value = '';
   if (groundTruthInput) groundTruthInput.value = '';
+  if (groundTruthFileName) groundTruthFileName.textContent = '';
   updateGroundTruthStatus();
   originalSnapshot = '';
   clearSavedDraft();
@@ -1133,6 +1170,7 @@ async function runAnalyze(preserveInitial = false) {
       dismissedStageA
     });
     currentAnalysis = data;
+    updateGroundTruthStatus(data.evidenceSummary || '');
     lastScannedKey = currentScanKey();
     if (staleScanNotice) staleScanNotice.hidden = true;
     // Migrate previously defended claim answers when claim IDs or exact text still match.

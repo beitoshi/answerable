@@ -72,7 +72,12 @@
           <span>Optional: Attach Ground Truth (git diff, Burp/curl log, PoC output)</span>
           <span id="groundTruthStatus" class="meta"></span>
         </summary>
-        <textarea id="groundTruthInput" class="ground-truth-textarea" aria-label="Ground truth reference log or git diff" placeholder="Paste git diff, HTTP trace, or raw tool output to cross-check endpoints, files, HTTP codes, CVEs, and commit hashes offline..."></textarea>
+        <div class="gt-toolbar">
+          <input id="groundTruthFile" type="file" accept=".xml,.nessus,.jsonl,.json,.diff,.patch,.log,.txt" class="sr-only">
+          <button id="loadGroundTruthFileBtn" type="button" class="mini-btn">Load file (Burp XML, Nuclei, Nmap, Nessus, diff)</button>
+          <span id="groundTruthFileName" class="meta"></span>
+        </div>
+        <textarea id="groundTruthInput" class="ground-truth-textarea" aria-label="Ground truth reference log or git diff" placeholder="Paste git diff, Burp XML, Nuclei JSONL, Nmap XML, Nessus XML, HTTP trace, or raw tool output to cross-check offline..."></textarea>
       </details>
       <details id="scopeBox" class="ground-truth-box">
         <summary>

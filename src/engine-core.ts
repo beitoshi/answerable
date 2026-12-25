@@ -1,5 +1,6 @@
 import { capClaimsForMode, extractDeterministicClaims } from './claims-core.ts';
 import { clarityKeyForIssue, runClarityScan } from './clarity-core.ts';
+import { parseEvidenceArtifacts } from './evidence-core.ts';
 import { countWords, hashText } from './parser.ts';
 import {
   applyResolutionsWithMap,
@@ -310,6 +311,9 @@ export function analyzeDraftOffline(
     issues: rawClarity.issues.filter((i) => !dismissed.has(clarityKeyForIssue(i))),
   };
   const scopeFindings = scanScopeAndSecrets(text, { profile, scope: options.scope });
+  const evidenceSummary = options.groundTruth?.trim()
+    ? parseEvidenceArtifacts(options.groundTruth).summary || undefined
+    : undefined;
 
   return {
     profile,
@@ -325,6 +329,7 @@ export function analyzeDraftOffline(
     clarity,
     ...(scopeFindings.length > 0 ? { scopeFindings } : {}),
     groundTruthUsed: Boolean((options.groundTruth || options.diff || '').trim()),
+    ...(evidenceSummary ? { evidenceSummary } : {}),
     ...(capped.truncatedCount > 0 ? { truncatedClaims: capped.truncatedCount } : {}),
   };
 }

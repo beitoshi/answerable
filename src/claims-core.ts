@@ -1,3 +1,4 @@
+import { parseEvidenceArtifacts, type ParsedEvidence } from './evidence-core.ts';
 import { hashText, maskNonProse, offsetToLineCol } from './parser.ts';
 import type { Claim, Mode, Profile } from './types.ts';
 
@@ -618,7 +619,7 @@ function matchesTemplatePath(templatePath: string, evidenceLower: string): boole
 
 function checkGroundTruthEntities(
   sentence: string,
-  evidence?: string,
+  parsedEvidence?: ParsedEvidence,
   profile: Profile = 'finding',
 ): { missingEntities: string[]; note: string } {
   const missing: string[] = [];
@@ -663,7 +664,8 @@ function checkGroundTruthEntities(
   // 0b. Offline CWE & OWASP Top 10 semantic consistency checks
   checkCweAndOwaspMismatches(sentence, addMissing);
 
-  if (!evidence || !evidence.trim()) {
+  const evidence = parsedEvidence?.normalizedText ?? '';
+  if (!evidence.trim()) {
     return {
       missingEntities: missing,
       note: missing.length > 0 ? missing.join('; ') : '',
@@ -671,6 +673,7 @@ function checkGroundTruthEntities(
   }
   const lowerEv = evidence.toLowerCase();
   const matchedEndpointKeys = new Set<string>();
+  const sentencePaths: string[] = [];
 
   // 1a. Full URLs (host, port, path, and query param names)
   for (const m of sentence.matchAll(/https?:\/\/[^\s)`"'>\]]+/gi)) {
@@ -698,6 +701,7 @@ function checkGroundTruthEntities(
     }
     if (parsed.pathname && parsed.pathname.length > 1) {
       matchedEndpointKeys.add(parsed.pathname.toLowerCase().replace(/^\/+/, ''));
+      sentencePaths.push(parsed.pathname);
     }
   }
 
@@ -708,6 +712,7 @@ function checkGroundTruthEntities(
     const lowerPath = rawPath.toLowerCase();
     if (/^\/[a-z]+\s/.test(rawPath)) continue;
     matchedEndpointKeys.add(lowerPath.replace(/^\/+/, ''));
+    sentencePaths.push(rawPath);
 
     if (matchesTemplatePath(rawPath, lowerEv)) continue;
     addMissing(rawPath);
@@ -779,6 +784,29 @@ function checkGroundTruthEntities(
     }
   }
 
+  // 8. Correlated unauthenticated-claim vs auth-header contradiction check
+  const exchanges = parsedEvidence?.exchanges ?? [];
+  if (
+    profile === 'finding' &&
+    exchanges.length > 0 &&
+    /\b(?:unauthenticated|without\s+authentication|no\s+authentication\s+required|anonymous\s+(?:attacker|user))\b/i.test(sentence)
+  ) {
+    const matchingExchanges =
+      sentencePaths.length > 0
+        ? exchanges.filter((ex) =>
+            sentencePaths.some((sp) => matchesTemplatePath(sp, ex.path.toLowerCase())),
+          )
+        : exchanges.length >= 1 && exchanges.length <= 3
+          ? exchanges
+          : [];
+    if (matchingExchanges.length > 0 && matchingExchanges.every((ex) => ex.hasAuthHeader)) {
+      const headers = [...new Set(matchingExchanges.flatMap((ex) => ex.authHeaders))];
+      addMissing(
+        `Auth mismatch (draft claims unauthenticated, but evidence request sent ${headers.join('/')})`,
+      );
+    }
+  }
+
   return {
     missingEntities: missing,
     note: missing.length > 0 ? `Not found in pasted ground truth: ${missing.slice(0, 3).join(', ')}.` : '',
@@ -793,6 +821,7 @@ export function extractDeterministicClaims(
 ): Claim[] {
   const sentences = splitProseSentences(text, profile);
   const evidence = [diff, groundTruth].filter((s) => s && s.trim()).join('\n').trim();
+  const parsedEvidence = evidence ? parseEvidenceArtifacts(evidence) : undefined;
   const claims: Claim[] = [];
   const seenIds = new Set<string>();
 
@@ -802,7 +831,7 @@ export function extractDeterministicClaims(
     const id = hashText(s).slice(0, 16);
     if (seenIds.has(id)) continue;
 
-    const gtCheck = checkGroundTruthEntities(normalized, evidence || undefined, profile);
+    const gtCheck = checkGroundTruthEntities(normalized, parsedEvidence, profile);
     const diffCheck = checkDiffSupport(normalized, diff || undefined);
     const metricSanitized = normalized
       .replace(/\b[1-5]00s\b/gi, '')
@@ -846,15 +875,25 @@ export function extractDeterministicClaims(
     if (gtCheck.missingEntities.length > 0) {
       category = 'assertion';
       priority = 1;
-      const isMetadataMismatch = /^(?:CVSS|CWE|OWASP)\b/i.test(gtCheck.missingEntities[0]);
-      question = isMetadataMismatch
-        ? `${gtCheck.missingEntities[0]}. Verify this security metadata in "${normalized.slice(0, 70)}...".`
-        : `Not found in your pasted ground truth (${gtCheck.missingEntities.slice(0, 3).join(', ')}). Did you verify "${normalized.slice(0, 70)}..."?`;
-      suggestions = [
-        'Replace with exact value from ground truth',
-        'Cut the unverified detail',
-        'Keep as-is with source',
-      ];
+      const firstIssue = gtCheck.missingEntities[0];
+      const isAuthMismatch = /^Auth mismatch\b/i.test(firstIssue);
+      const isMetadataMismatch = /^(?:CVSS|CWE|OWASP)\b/i.test(firstIssue);
+      question = isAuthMismatch
+        ? `${firstIssue}. Verify whether this endpoint actually requires authentication in "${normalized.slice(0, 70)}...".`
+        : isMetadataMismatch
+          ? `${firstIssue}. Verify this security metadata in "${normalized.slice(0, 70)}...".`
+          : `Not found in your pasted ground truth (${gtCheck.missingEntities.slice(0, 3).join(', ')}). Did you verify "${normalized.slice(0, 70)}..."?`;
+      suggestions = isAuthMismatch
+        ? [
+            'Narrow to authenticated access only',
+            'Attach an unauthenticated PoC request',
+            'Cut the unverified claim',
+          ]
+        : [
+            'Replace with exact value from ground truth',
+            'Cut the unverified detail',
+            'Keep as-is with source',
+          ];
     } else if (hasVagueCitation) {
       category = 'assertion';
       priority = 1;

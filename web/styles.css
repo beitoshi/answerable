@@ -324,6 +324,14 @@ body.modal-open { overflow: hidden; }
   font-size: 12px;
 }
 
+.gt-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
 .manual-notice {
   display: flex;
   align-items: center;

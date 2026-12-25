@@ -3,6 +3,7 @@ import { extractAndTriageClaimsDetailed } from './claims.ts';
 import { clarityKeyForIssue, runClarityScan } from './clarity-core.ts';
 import { loadConfig, type AnswerableConfig } from './config.ts';
 import { evaluateShipGateCore, redactSecretsInText, scanScopeAndSecrets } from './engine-core.ts';
+import { parseEvidenceArtifacts } from './evidence-core.ts';
 import { countWords, hashText } from './parser.ts';
 import { computeSuggestionPatch } from './patcher.ts';
 import type {
@@ -95,6 +96,9 @@ export async function analyzeDraft(text: string, options: AnalyzeOptions = {}): 
     issues: rawClarity.issues.filter((i) => !dismissed.has(clarityKeyForIssue(i))),
   };
   const scopeFindings = scanScopeAndSecrets(text, { profile, scope: options.scope });
+  const evidenceSummary = options.groundTruth?.trim()
+    ? parseEvidenceArtifacts(options.groundTruth).summary || undefined
+    : undefined;
 
   return {
     profile,
@@ -110,6 +114,7 @@ export async function analyzeDraft(text: string, options: AnalyzeOptions = {}): 
     clarity,
     ...(scopeFindings.length > 0 ? { scopeFindings } : {}),
     groundTruthUsed: Boolean((options.groundTruth || options.diff || '').trim()),
+    ...(evidenceSummary ? { evidenceSummary } : {}),
     ...(truncatedClaims > 0 ? { truncatedClaims } : {}),
     ...(llmWarning ? { llmWarning } : {}),
   };
