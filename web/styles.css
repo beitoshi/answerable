@@ -99,13 +99,17 @@ header {
 select, button {
   font-family: inherit;
   font-size: 13px;
-  border-radius: 999px;
+  border-radius: 8px;
   border: 1px solid var(--control-border);
   background: var(--surface);
   color: var(--text);
   padding: 6px 13px;
   cursor: pointer;
   transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+button.engine-pill {
+  border-radius: 999px;
 }
 
 button:hover:not(:disabled), select:hover:not(:disabled) {
@@ -168,10 +172,62 @@ main {
   align-items: start;
 }
 
-@media (max-width: 960px) {
-  main { grid-template-columns: 1fr; }
+.compact-tabs {
+  display: none;
+  gap: 6px;
+  padding: 8px 14px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  position: sticky;
+  top: 0;
+  z-index: 18;
+}
+.compact-tab-btn {
+  flex: 1;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 7px 10px;
+  background: var(--surface-alt);
+  border-color: var(--border);
+  color: var(--muted);
+}
+.compact-tab-btn.active {
+  background: var(--cobalt-bg);
+  border-color: var(--cobalt);
+  color: var(--cobalt-text);
+}
+
+.shortcuts-bar {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 10px;
+}
+.shortcuts-bar kbd {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text);
+}
+
+@media (max-width: 1024px) {
+  header { position: static; }
+  .compact-tabs { display: flex; }
+  main { grid-template-columns: 1fr; margin-top: 12px; }
   .panel-sticky { position: static !important; max-height: none !important; }
   .editor-wrap-tall textarea { max-height: none; }
+  main[data-compact-tab="draft"] .panel-review { display: none; }
+  main[data-compact-tab="review"] .panel-draft { display: none; }
+  main[data-compact-tab="review"] .final-section { display: none; }
+  main[data-compact-tab="final"] .panel-draft { display: none; }
+  main[data-compact-tab="final"] #resultsArea,
+  main[data-compact-tab="final"] #staleScanNotice,
+  main[data-compact-tab="final"] #truncatedNotice,
+  main[data-compact-tab="final"] #stageAUndoBar,
+  main[data-compact-tab="final"] #shortcutsBar { display: none !important; }
 }
 
 @media (max-width: 480px) {
@@ -380,6 +436,8 @@ textarea {
   display: block;
   margin: 0;
   outline: none;
+  overflow-wrap: break-word;
+  word-break: break-word;
 }
 
 .editor-backdrop mark {
@@ -415,6 +473,8 @@ textarea {
 .card strong { font-size: 14px; line-height: 1.45; color: var(--text); }
 .card.amber { border-left: 4px solid var(--amber); background: var(--amber-bg); }
 .card.cobalt { border-left: 4px solid var(--cobalt); background: var(--cobalt-bg); }
+.card.resolved { border-left: 4px solid var(--emerald); background: var(--emerald-bg); }
+.card.collapsed { padding: 11px 16px; gap: 6px; }
 .card.advisory { border-left: 4px solid var(--control-border); background: var(--surface-alt); }
 .card.active-card { border-color: var(--amber); box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.25); }
 
@@ -447,7 +507,7 @@ textarea {
   margin: 0;
   padding: 0 2px 0 0;
   list-style: none;
-  max-height: 240px;
+  max-height: 360px;
   overflow-y: auto;
 }
 .flag-row {
@@ -623,13 +683,25 @@ input[type="text"], input[type="password"], .claim-edit-textarea {
 }
 
 .gate-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
-  padding-top: 8px;
+  margin-top: 8px;
+  padding: 12px 0 4px;
+  background: var(--surface);
   border-top: 1px solid var(--border);
+}
+
+.model-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
 }
 
 .modal-backdrop {

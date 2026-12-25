@@ -29,9 +29,9 @@
         <option value="commit">Profile: Commit Message</option>
       </select>
       <select id="mode" aria-label="Scan mode">
-        <option value="quick">Mode: Quick (2)</option>
-        <option value="default" selected>Mode: Default (4)</option>
-        <option value="strict">Mode: Strict (All)</option>
+        <option value="quick">Claims: Top 2 (Quick)</option>
+        <option value="default" selected>Claims: Top 4 (Default)</option>
+        <option value="strict">Claims: All (Strict)</option>
       </select>
       <select id="sampleSelect" aria-label="Load sample draft">
         <option value="">Load sample...</option>
@@ -44,8 +44,14 @@
     </div>
   </header>
 
-  <main>
-    <section class="panel panel-sticky">
+  <nav id="compactTabs" class="compact-tabs" aria-label="Workbench sections">
+    <button type="button" class="compact-tab-btn active" data-compact-tab="draft" aria-pressed="true">1. Draft &amp; Evidence</button>
+    <button type="button" class="compact-tab-btn" data-compact-tab="review" aria-pressed="false">2. Flag &amp; Defend</button>
+    <button type="button" class="compact-tab-btn" data-compact-tab="final" aria-pressed="false">3. Final Output</button>
+  </nav>
+
+  <main data-compact-tab="draft">
+    <section class="panel panel-sticky panel-draft">
       <div class="panel-header">
         <h2 class="panel-title">1. Paste Raw AI Output</h2>
         <span class="meta" id="wordStats">0 words</span>
@@ -74,17 +80,31 @@
       </div>
     </section>
 
-    <section class="panel">
+    <section class="panel panel-review">
       <div class="panel-header">
         <div class="section-title-group">
           <h2 class="panel-title">2. Flag &amp; Defend</h2>
           <span class="meta" id="claimProgress" aria-live="polite"></span>
         </div>
-        <span class="pill fail" id="gateBadge" aria-live="polite">Not scanned</span>
+        <div class="btn-group">
+          <button id="shortcutsBtn" type="button" class="mini-btn" aria-expanded="false" aria-controls="shortcutsBar" title="Keyboard shortcuts">? Shortcuts</button>
+          <span class="pill fail" id="gateBadge" aria-live="polite">Not scanned</span>
+        </div>
+      </div>
+      <div id="shortcutsBar" class="shortcuts-bar" hidden>
+        <span class="meta"><strong>Keys:</strong> <kbd>Cmd/Ctrl+Enter</kbd> Scan · <kbd>J</kbd>/<kbd>K</kbd> Next/Prev Claim · <kbd>E</kbd> Edit · <kbd>V</kbd> Keep · <kbd>X</kbd> Cut · <kbd>Cmd/Ctrl+Shift+C</kbd> Copy for Word</span>
       </div>
       <div id="staleScanNotice" class="manual-notice" role="status" hidden>
         <span>Draft or ground truth changed since last scan.</span>
         <button id="rescanBtn" type="button" class="link-btn">Re-scan now</button>
+      </div>
+      <div id="truncatedNotice" class="manual-notice" role="status" hidden>
+        <span id="truncatedNoticeText"></span>
+        <button id="showAllClaimsBtn" type="button" class="link-btn">Show all claims</button>
+      </div>
+      <div id="stageAUndoBar" class="manual-notice" role="status" hidden>
+        <span>Applied AI tell / bloat cleanup.</span>
+        <button id="stageAUndoBtn" type="button" class="link-btn">Undo last fix</button>
       </div>
       <div id="resultsArea" class="results-list meta">Paste a draft on the left (or pick a sample in the header) and click "Scan Tells, Bloat &amp; Claims".</div>
 
