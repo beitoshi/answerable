@@ -64,6 +64,7 @@ export function createStaticApi() {
         diff: resolved.diff,
         groundTruth: resolved.groundTruth,
         scope: payload.scope,
+        policy: payload.policy,
         dismissedStageA: payload.dismissedStageA ?? [],
       });
       return { ...analysis, engineInfo: STATIC_ENGINE_INFO };
@@ -103,6 +104,7 @@ export function createStaticApi() {
           diff: resolved.diff,
           groundTruth: resolved.groundTruth,
           scope: payload.scope,
+          policy: payload.policy,
           manualText: payload.manualText,
         },
       );

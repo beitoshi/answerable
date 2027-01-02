@@ -14,6 +14,9 @@ export interface DocxParagraph {
   text: string;
   isHeading: boolean;
   headingLevel: number;
+  isCode?: boolean;
+  tableRowId?: number;
+  tableCellIndex?: number;
 }
 
 export interface DocxCommentItem {
@@ -94,18 +97,65 @@ function escapeXml(raw: string): string {
     .replace(/'/g, '&apos;');
 }
 
-function isParagraphOpenTag(xml: string, ltPos: number): { endPos: number; selfClosing: boolean } | null {
-  if (!xml.startsWith('<w:p', ltPos)) return null;
-  const next = xml[ltPos + 4];
+const CODE_STYLE_RE =
+  /(?:^code\b|code\s*block|source\s*code|verbatim|monospace|preformatted|html\s*pre|terminal|console|listing)/i;
+const MONOSPACE_FONT_RE =
+  /(?:Courier|Consolas|Menlo|Monaco|DejaVu Sans Mono|Liberation Mono|Fira Code|JetBrains Mono|Source Code Pro|Cascadia|SF Mono|Lucida Console|Roboto Mono)/i;
+
+function isNamedOpenTag(
+  xml: string,
+  ltPos: number,
+  tagName: string,
+): { endPos: number; selfClosing: boolean } | null {
+  if (!xml.startsWith(tagName, ltPos)) return null;
+  const next = xml[ltPos + tagName.length];
   if (next !== ' ' && next !== '\t' && next !== '\r' && next !== '\n' && next !== '>' && next !== '/') {
     return null;
   }
-  const gtPos = xml.indexOf('>', ltPos + 4);
+  const gtPos = xml.indexOf('>', ltPos + tagName.length);
   if (gtPos === -1) return null;
   return {
     endPos: gtPos + 1,
     selfClosing: xml[gtPos - 1] === '/',
   };
+}
+
+function isParagraphOpenTag(xml: string, ltPos: number): { endPos: number; selfClosing: boolean } | null {
+  return isNamedOpenTag(xml, ltPos, '<w:p');
+}
+
+function detectCodeParagraph(pXml: string): boolean {
+  const withoutDel = pXml
+    .replace(/<w:del(?:\s[^>]*)?>[\s\S]*?<\/w:del>/g, '')
+    .replace(/<w:delText(?:\s[^>]*)?>[\s\S]*?<\/w:delText>/g, '');
+
+  const pPrMatch = withoutDel.match(/<w:pPr(?:\s[^>]*)?>([\s\S]*?)<\/w:pPr>/);
+  if (pPrMatch) {
+    const pPr = pPrMatch[1];
+    const styleMatch = pPr.match(/<w:pStyle\s+[^>]*w:val="([^"]+)"/);
+    if (styleMatch && CODE_STYLE_RE.test(styleMatch[1].trim())) {
+      return true;
+    }
+    const pPrFontsMatch = pPr.match(/<w:rFonts\b[^>]*>/);
+    if (pPrFontsMatch && MONOSPACE_FONT_RE.test(pPrFontsMatch[0])) {
+      return true;
+    }
+  }
+
+  let textRunCount = 0;
+  for (const runMatch of withoutDel.matchAll(/<w:r(?:\s[^>]*)?>([\s\S]*?)<\/w:r>/g)) {
+    const runXml = runMatch[1];
+    const hasNonWhitespaceText = [...runXml.matchAll(/<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>/g)].some(
+      (tm) => unescapeXml(tm[1]).trim().length > 0,
+    );
+    if (!hasNonWhitespaceText) continue;
+    textRunCount += 1;
+    const runFontsMatch = runXml.match(/<w:rFonts\b[^>]*>/);
+    if (!runFontsMatch || !MONOSPACE_FONT_RE.test(runFontsMatch[0])) {
+      return false;
+    }
+  }
+  return textRunCount > 0;
 }
 
 function extractParagraphText(pXml: string): string {
@@ -131,34 +181,82 @@ function extractParagraphText(pXml: string): string {
 function detectHeading(pXml: string): { isHeading: boolean; headingLevel: number } {
   const pPrMatch = pXml.match(/<w:pPr(?:\s[^>]*)?>([\s\S]*?)<\/w:pPr>/);
   if (!pPrMatch) return { isHeading: false, headingLevel: 0 };
-  const styleMatch = pPrMatch[1].match(/<w:pStyle\s+[^>]*w:val="([^"]+)"/);
-  if (!styleMatch) return { isHeading: false, headingLevel: 0 };
-  const val = styleMatch[1].trim();
-  const hMatch = val.match(/^Heading\s*([1-6])$/i);
-  if (hMatch) {
-    return { isHeading: true, headingLevel: Number.parseInt(hMatch[1], 10) };
+  const pPr = pPrMatch[1];
+  const styleMatch = pPr.match(/<w:pStyle\s+[^>]*w:val="([^"]+)"/);
+  if (styleMatch) {
+    const val = styleMatch[1].trim();
+    const hMatch = val.match(/^Heading\s*([1-6])$/i);
+    if (hMatch) {
+      return { isHeading: true, headingLevel: Number.parseInt(hMatch[1], 10) };
+    }
+    const shortHMatch = val.match(/^H([1-6])$/i);
+    if (shortHMatch) {
+      return { isHeading: true, headingLevel: Number.parseInt(shortHMatch[1], 10) };
+    }
+    if (/^Title$/i.test(val)) {
+      return { isHeading: true, headingLevel: 1 };
+    }
+    if (/(?:Finding|Section|Vulnerability)Title|^Subtitle$/i.test(val)) {
+      return { isHeading: true, headingLevel: 2 };
+    }
   }
-  if (/^Title$/i.test(val)) {
-    return { isHeading: true, headingLevel: 1 };
+  const outlineMatch = pPr.match(/<w:outlineLvl\s+[^>]*w:val="(\d+)"/);
+  if (outlineMatch) {
+    const lvl = Number.parseInt(outlineMatch[1], 10);
+    if (Number.isFinite(lvl) && lvl >= 0 && lvl <= 5) {
+      return { isHeading: true, headingLevel: lvl + 1 };
+    }
   }
   return { isHeading: false, headingLevel: 0 };
 }
 
 export function extractDocxParagraphs(documentXml: string): DocxParagraph[] {
   const paragraphs: DocxParagraph[] = [];
-  const stack: Array<{ start: number; hasChildParagraph: boolean }> = [];
+  const pStack: Array<{
+    start: number;
+    hasChildParagraph: boolean;
+    tableRowId?: number;
+    tableCellIndex?: number;
+  }> = [];
+  const rowStack: Array<{ rowId: number; cellIndex: number }> = [];
+  let nextRowId = 1;
   let cursor = 0;
 
   while (cursor < documentXml.length) {
     const nextLt = documentXml.indexOf('<', cursor);
     if (nextLt === -1) break;
 
+    if (documentXml.startsWith('</w:tr>', nextLt)) {
+      if (rowStack.length > 0) rowStack.pop();
+      cursor = nextLt + 7;
+      continue;
+    }
+
+    const trOpen = isNamedOpenTag(documentXml, nextLt, '<w:tr');
+    if (trOpen) {
+      if (!trOpen.selfClosing) {
+        rowStack.push({ rowId: nextRowId++, cellIndex: -1 });
+      }
+      cursor = trOpen.endPos;
+      continue;
+    }
+
+    const tcOpen = isNamedOpenTag(documentXml, nextLt, '<w:tc');
+    if (tcOpen) {
+      if (!tcOpen.selfClosing && rowStack.length > 0) {
+        rowStack[rowStack.length - 1].cellIndex += 1;
+      }
+      cursor = tcOpen.endPos;
+      continue;
+    }
+
     if (documentXml.startsWith('</w:p>', nextLt)) {
-      const top = stack.pop();
+      const top = pStack.pop();
       if (top && !top.hasChildParagraph) {
         const end = nextLt + 6;
         const rawXml = documentXml.slice(top.start, end);
         const heading = detectHeading(rawXml);
+        const isCode = !heading.isHeading && detectCodeParagraph(rawXml);
         paragraphs.push({
           index: paragraphs.length,
           start: top.start,
@@ -167,6 +265,9 @@ export function extractDocxParagraphs(documentXml: string): DocxParagraph[] {
           text: extractParagraphText(rawXml),
           isHeading: heading.isHeading,
           headingLevel: heading.headingLevel,
+          ...(isCode ? { isCode: true } : {}),
+          ...(top.tableRowId !== undefined ? { tableRowId: top.tableRowId } : {}),
+          ...(top.tableCellIndex !== undefined ? { tableCellIndex: top.tableCellIndex } : {}),
         });
       }
       cursor = nextLt + 6;
@@ -176,10 +277,15 @@ export function extractDocxParagraphs(documentXml: string): DocxParagraph[] {
     const open = isParagraphOpenTag(documentXml, nextLt);
     if (open) {
       if (!open.selfClosing) {
-        if (stack.length > 0) {
-          stack[stack.length - 1].hasChildParagraph = true;
+        if (pStack.length > 0) {
+          pStack[pStack.length - 1].hasChildParagraph = true;
         }
-        stack.push({ start: nextLt, hasChildParagraph: false });
+        const activeRow = rowStack.length > 0 ? rowStack[rowStack.length - 1] : undefined;
+        pStack.push({
+          start: nextLt,
+          hasChildParagraph: false,
+          ...(activeRow ? { tableRowId: activeRow.rowId, tableCellIndex: Math.max(0, activeRow.cellIndex) } : {}),
+        });
       }
       cursor = open.endPos;
       continue;
@@ -291,19 +397,105 @@ export async function analyzeDocxBuffer(
     const parts: string[] = [];
     const ranges: Array<{ paragraphIndex: number; start: number; end: number }> = [];
     let cursor = 0;
-    for (let i = 0; i < nonEmpty.length; i += 1) {
-      if (i > 0) {
+
+    let idx = 0;
+    while (idx < nonEmpty.length) {
+      if (parts.length > 0) {
         parts.push('\n\n');
         cursor += 2;
       }
-      const pText = nonEmpty[i].text.trim();
+
+      const p = nonEmpty[idx];
+
+      // Group consecutive paragraphs from the same Word table row when spanning 2+ cells.
+      if (p.tableRowId !== undefined) {
+        const rowId = p.tableRowId;
+        let endIdx = idx + 1;
+        while (endIdx < nonEmpty.length && nonEmpty[endIdx].tableRowId === rowId) {
+          endIdx += 1;
+        }
+        const rowParas = nonEmpty.slice(idx, endIdx);
+        const cells = new Map<number, DocxParagraph[]>();
+        for (const rp of rowParas) {
+          const ci = rp.tableCellIndex ?? 0;
+          const list = cells.get(ci) ?? [];
+          list.push(rp);
+          cells.set(ci, list);
+        }
+
+        if (cells.size >= 2) {
+          const sortedCells = [...cells.entries()].sort((a, b) => a[0] - b[0]);
+          const firstCellLastText = sortedCells[0][1][sortedCells[0][1].length - 1].text.trim();
+          const twoCellSep = firstCellLastText.endsWith(':') ? ' ' : ': ';
+          for (let ci = 0; ci < sortedCells.length; ci += 1) {
+            if (ci > 0) {
+              const sep = sortedCells.length === 2 ? twoCellSep : ' | ';
+              parts.push(sep);
+              cursor += sep.length;
+            }
+            const cellParas = sortedCells[ci][1];
+            for (let pi = 0; pi < cellParas.length; pi += 1) {
+              if (pi > 0) {
+                parts.push(' ');
+                cursor += 1;
+              }
+              const pText = cellParas[pi].text.trim();
+              ranges.push({
+                paragraphIndex: cellParas[pi].index,
+                start: cursor,
+                end: cursor + pText.length,
+              });
+              parts.push(pText);
+              cursor += pText.length;
+            }
+          }
+          idx = endIdx;
+          continue;
+        }
+      }
+
+      // Group consecutive non-table monospace/code-styled paragraphs into a fenced Markdown code block.
+      if (p.isCode && !p.text.trim().startsWith('```')) {
+        let endIdx = idx + 1;
+        while (
+          endIdx < nonEmpty.length &&
+          nonEmpty[endIdx].isCode &&
+          nonEmpty[endIdx].tableRowId === undefined &&
+          !nonEmpty[endIdx].text.trim().startsWith('```')
+        ) {
+          endIdx += 1;
+        }
+        parts.push('```\n');
+        cursor += 4;
+        for (let ci = idx; ci < endIdx; ci += 1) {
+          if (ci > idx) {
+            parts.push('\n');
+            cursor += 1;
+          }
+          const pText = nonEmpty[ci].text.trim();
+          ranges.push({
+            paragraphIndex: nonEmpty[ci].index,
+            start: cursor,
+            end: cursor + pText.length,
+          });
+          parts.push(pText);
+          cursor += pText.length;
+        }
+        parts.push('\n```');
+        cursor += 4;
+        idx = endIdx;
+        continue;
+      }
+
+      const pText = p.text.trim();
       ranges.push({
-        paragraphIndex: nonEmpty[i].index,
+        paragraphIndex: p.index,
         start: cursor,
         end: cursor + pText.length,
       });
       parts.push(pText);
       cursor += pText.length;
+      idx += 1;
     }
 
     const sectionText = parts.join('');

@@ -73,15 +73,15 @@
           <span id="groundTruthStatus" class="meta"></span>
         </summary>
         <div class="gt-toolbar">
-          <input id="groundTruthFile" type="file" accept=".xml,.nessus,.jsonl,.json,.diff,.patch,.log,.txt" class="sr-only">
-          <button id="loadGroundTruthFileBtn" type="button" class="mini-btn">Load file (Burp XML, Nuclei, Nmap, Nessus, diff)</button>
+          <input id="groundTruthFile" type="file" multiple accept=".xml,.nessus,.jsonl,.json,.diff,.patch,.log,.txt" class="sr-only">
+          <button id="loadGroundTruthFileBtn" type="button" class="mini-btn">Load file(s) (Burp XML, Nuclei, Nmap, Nessus, diff)</button>
           <span id="groundTruthFileName" class="meta"></span>
         </div>
         <textarea id="groundTruthInput" class="ground-truth-textarea" aria-label="Ground truth reference log or git diff" placeholder="Paste git diff, Burp XML, Nuclei JSONL, Nmap XML, Nessus XML, HTTP trace, or raw tool output to cross-check offline..."></textarea>
       </details>
       <details id="scopeBox" class="ground-truth-box">
         <summary>
-          <span>Optional: Engagement Scope &amp; Leak Guard (NDA / Secret Gate)</span>
+          <span>Optional: Scope, Leak Guard &amp; Firm Policy (NDA / Secret / House Style)</span>
           <span id="scopeStatus" class="meta"></span>
         </summary>
         <div class="scope-grid">
@@ -96,6 +96,18 @@
           <div>
             <label class="field-label" for="scopeForbidden">Forbidden prior clients / domains / CIDRs</label>
             <input id="scopeForbidden" type="text" placeholder="e.g., Globex, globex.internal, 10.99.0.0/16">
+          </div>
+          <div class="policy-controls">
+            <label class="field-label" for="policySelect">Firm house-style policy</label>
+            <div class="policy-row">
+              <select id="policySelect" aria-label="Firm house-style policy">
+                <option value="none">None (default rules)</option>
+                <option value="pentest-consultancy">Pentest Consultancy Standard</option>
+              </select>
+              <input id="policyFile" type="file" accept=".json" class="sr-only">
+              <button id="loadPolicyFileBtn" type="button" class="mini-btn">Load custom policy JSON</button>
+              <span id="policyFileName" class="meta"></span>
+            </div>
           </div>
         </div>
       </details>

@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { basename, dirname, extname, join } from 'node:path';
 import { stdin as input, stdout as output } from 'node:process';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
@@ -50,13 +50,13 @@ function readPackageVersion(): string {
 const HELP_TEXT = `Answerable | Writing coach that won't let you ship text you can't defend.
 
 Usage:
-  answerable check <file|-> [--profile pr|adr|doc|finding|memo|email|commit] [--diff <ref>] [--diff-file <path>] [--ground-truth <file>] [--scope <file.json>] [--policy <file.json>] [--quick|--strict] [--ci] [--sign-key <file.key>] [--attestation-out <file.json>] [--signer <name>] [--json]
-  answerable docx <report.docx> [--annotate <out.docx>] [--profile finding] [--ground-truth <file>] [--scope <file.json>] [--policy <file.json>] [--quick|--strict] [--ci] [--sign-key <file.key>] [--attestation-out <file.json>] [--signer <name>] [--json]
-  answerable audit <export-file> [--format auto|sysreptor|pwndoc|dradis|plextrac] [--ground-truth <file>] [--scope <file.json>] [--policy <file.json>] [--quick|--strict] [--ci] [--sign-key <file.key>] [--attestation-out <file.json>] [--signer <name>] [--json|--sarif|--markdown]
+  answerable check <file|-> [--profile pr|adr|doc|finding|memo|email|commit] [--diff <ref>] [--diff-file <path>] [--ground-truth <file|dir>...] [--scope <file.json>] [--policy <file.json>] [--quick|--strict] [--ci] [--sign-key <file.key>] [--attestation-out <file.json>] [--signer <name>] [--json]
+  answerable docx <report.docx> [--annotate <out.docx>] [--profile finding] [--ground-truth <file|dir>...] [--scope <file.json>] [--policy <file.json>] [--quick|--strict] [--ci] [--sign-key <file.key>] [--attestation-out <file.json>] [--signer <name>] [--json]
+  answerable audit <export-file> [--format auto|sysreptor|pwndoc|dradis|plextrac] [--ground-truth <file|dir>...] [--scope <file.json>] [--policy <file.json>] [--quick|--strict] [--ci] [--sign-key <file.key>] [--attestation-out <file.json>] [--signer <name>] [--json|--sarif|--markdown]
   answerable keygen [--out-dir <dir>] [--force] [--json]
   answerable verify <artifact> --attestation <file.json> [--pub-key <file.pub>] [--json]
   answerable server [--host 127.0.0.1] [--port 8443] [--data-dir ./.answerable-server] [--tokens-file <file.json>] [--policy <file.json>] [--sign-key <file.key>]
-  answerable paste [--profile finding] [--ground-truth <file>] [--scope <file.json>] [--policy <file.json>] [--quick|--strict]
+  answerable paste [--profile finding] [--ground-truth <file|dir>...] [--scope <file.json>] [--policy <file.json>] [--quick|--strict]
   answerable ui [--port 4321]
   answerable --help | --version
 `;
@@ -68,7 +68,7 @@ function parseArgs(argv: string[]): {
   mode: Mode;
   diffRef?: string;
   diffFile?: string;
-  groundTruthPath?: string;
+  groundTruthPaths: string[];
   scopePath?: string;
   policyPath?: string;
   annotatePath?: string;
@@ -95,7 +95,7 @@ function parseArgs(argv: string[]): {
   let mode: Mode = 'default';
   let diffRef: string | undefined;
   let diffFile: string | undefined;
-  let groundTruthPath: string | undefined;
+  const groundTruthPaths: string[] = [];
   let scopePath: string | undefined;
   let policyPath: string | undefined;
   let annotatePath: string | undefined;
@@ -135,7 +135,7 @@ function parseArgs(argv: string[]): {
     } else if (arg === '--ground-truth') {
       const next = argv[++i];
       if (!next) throw new Error('Missing value for --ground-truth.');
-      groundTruthPath = next;
+      groundTruthPaths.push(next);
     } else if (arg === '--scope') {
       const next = argv[++i];
       if (!next) throw new Error('Missing value for --scope.');
@@ -223,7 +223,7 @@ function parseArgs(argv: string[]): {
     mode,
     diffRef,
     diffFile,
-    groundTruthPath,
+    groundTruthPaths,
     scopePath,
     policyPath,
     annotatePath,
@@ -265,9 +265,52 @@ function loadGitDiff(diffRef?: string, diffFile?: string): string | undefined {
   }
 }
 
-function loadGroundTruthFile(filePath?: string): string | undefined {
-  if (!filePath) return undefined;
-  return readFileSync(filePath, 'utf8');
+const MAX_GROUND_TRUTH_SINGLE_BYTES = 5 * 1024 * 1024;
+const MAX_GROUND_TRUTH_TOTAL_BYTES = 15 * 1024 * 1024;
+const BINARY_EVIDENCE_EXTENSIONS = new Set([
+  '.png', '.jpg', '.jpeg', '.gif', '.webp', '.pdf', '.docx', '.zip', '.gz', '.tar', '.exe', '.bin',
+]);
+
+function loadGroundTruthPaths(paths: string[]): string | undefined {
+  if (!paths || paths.length === 0) return undefined;
+  const chunks: string[] = [];
+  let totalBytes = 0;
+
+  const appendFile = (fullPath: string): void => {
+    const st = statSync(fullPath);
+    if (!st.isFile()) return;
+    if (st.size > MAX_GROUND_TRUTH_SINGLE_BYTES) {
+      throw new Error(`Ground truth file "${fullPath}" exceeds 5 MB limit.`);
+    }
+    if (totalBytes + st.size > MAX_GROUND_TRUTH_TOTAL_BYTES) {
+      throw new Error('Combined ground truth files exceed 15 MB limit.');
+    }
+    const content = readFileSync(fullPath, 'utf8');
+    if (content.trim()) {
+      chunks.push(content);
+      totalBytes += st.size;
+    }
+  };
+
+  for (const inputPath of paths) {
+    const st = statSync(inputPath);
+    if (st.isDirectory()) {
+      const entries = readdirSync(inputPath, { withFileTypes: true })
+        .filter((d) => !d.name.startsWith('.') && d.isFile())
+        .map((d) => d.name)
+        .sort();
+      for (const name of entries) {
+        if (BINARY_EVIDENCE_EXTENSIONS.has(extname(name).toLowerCase())) continue;
+        appendFile(join(inputPath, name));
+      }
+    } else if (st.isFile()) {
+      appendFile(inputPath);
+    } else {
+      throw new Error(`Ground truth path "${inputPath}" is not a file or directory.`);
+    }
+  }
+
+  return chunks.length > 0 ? chunks.join('\n\n') : undefined;
 }
 
 function loadScopeFile(filePath?: string): EngagementScope | undefined {
@@ -531,7 +574,7 @@ export async function main(argv: string[]): Promise<void> {
       throw new Error('Missing file argument. Usage: answerable audit <export-file>');
     }
     const rawBuf = readFileSync(opts.target);
-    const groundTruth = loadGroundTruthFile(opts.groundTruthPath);
+    const groundTruth = loadGroundTruthPaths(opts.groundTruthPaths);
     const scope = loadScopeFile(opts.scopePath);
     const { config, policy } = loadEffectiveConfig(opts.policyPath);
     const parsed = parsePlatformExport(rawBuf, opts.format);
@@ -595,7 +638,7 @@ export async function main(argv: string[]): Promise<void> {
       throw new Error('Missing file argument. Usage: answerable docx <report.docx>');
     }
     const docxBuffer = readFileSync(opts.target);
-    const groundTruth = loadGroundTruthFile(opts.groundTruthPath);
+    const groundTruth = loadGroundTruthPaths(opts.groundTruthPaths);
     const scope = loadScopeFile(opts.scopePath);
     const { config, policy } = loadEffectiveConfig(opts.policyPath);
     const report = await analyzeDocxBuffer(docxBuffer, {
@@ -673,7 +716,7 @@ export async function main(argv: string[]): Promise<void> {
     if (!raw.trim()) {
       throw new Error('Clipboard is empty. Copy AI-generated text first.');
     }
-    const groundTruth = loadGroundTruthFile(opts.groundTruthPath);
+    const groundTruth = loadGroundTruthPaths(opts.groundTruthPaths);
     const scope = loadScopeFile(opts.scopePath);
     const { config } = loadEffectiveConfig(opts.policyPath);
     const result = await runInteractiveSession(raw, opts.profile, opts.mode, 'clipboard', undefined, groundTruth, undefined, scope, config);
@@ -694,7 +737,7 @@ export async function main(argv: string[]): Promise<void> {
     const isStdin = opts.target === '-';
     const text = isStdin ? readFileSync(0, 'utf8') : readFileSync(opts.target, 'utf8');
     const diff = loadGitDiff(opts.diffRef, opts.diffFile);
-    const groundTruth = loadGroundTruthFile(opts.groundTruthPath);
+    const groundTruth = loadGroundTruthPaths(opts.groundTruthPaths);
     const scope = loadScopeFile(opts.scopePath);
     const { config, policy } = loadEffectiveConfig(opts.policyPath);
     const existingReceipt = isStdin ? null : loadReceipt(opts.target);

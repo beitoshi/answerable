@@ -587,12 +587,15 @@ export function parseEvidenceArtifacts(raw: string): ParsedEvidence {
   const exchanges: HttpEvidenceExchange[] = [];
   const summaryParts: string[] = [];
 
+  let remainder = raw;
+
   const burp = parseBurpXml(raw);
   if (burp) {
     formats.push('burp_xml');
     textParts.push(burp.text);
     exchanges.push(...burp.exchanges);
     summaryParts.push(`Burp XML (${plural(burp.count, 'request')})`);
+    remainder = remainder.replace(/<items\b[^>]*>[\s\S]*?<\/items>/gi, '\n');
   }
 
   const nmap = parseNmapXml(raw);
@@ -602,6 +605,7 @@ export function parseEvidenceArtifacts(raw: string): ParsedEvidence {
     summaryParts.push(
       `Nmap XML (${plural(nmap.hostCount, 'host')}, ${plural(nmap.openPortCount, 'open port')})`,
     );
+    remainder = remainder.replace(/<nmaprun\b[^>]*>[\s\S]*?<\/nmaprun>/gi, '\n');
   }
 
   const nessus = parseNessusXml(raw);
@@ -611,37 +615,48 @@ export function parseEvidenceArtifacts(raw: string): ParsedEvidence {
     summaryParts.push(
       `Nessus XML (${plural(nessus.hostCount, 'host')}, ${plural(nessus.itemCount, 'item')})`,
     );
+    remainder = remainder.replace(/<NessusClientData_v2\b[^>]*>[\s\S]*?<\/NessusClientData_v2>/gi, '\n');
   }
 
-  if (formats.length === 0) {
-    const nuclei = parseNucleiJsonl(raw);
-    if (nuclei) {
-      formats.push('nuclei_jsonl');
-      textParts.push(nuclei.text);
-      exchanges.push(...nuclei.exchanges);
-      summaryParts.push(`Nuclei JSONL (${plural(nuclei.count, 'match', 'matches')})`);
-
-      if (nuclei.plainRemainder) {
-        textParts.push(nuclei.plainRemainder);
-        const extraHttp = parseRawHttpExchanges(nuclei.plainRemainder);
-        if (extraHttp.length > 0) {
-          formats.push('raw_http');
-          exchanges.push(...extraHttp);
-          summaryParts.push(`Raw HTTP trace (${plural(extraHttp.length, 'request')})`);
-        }
-      }
-    }
+  if (formats.length > 0) {
+    remainder = remainder
+      .replace(/<\?xml\b[^>]*\?>/gi, '\n')
+      .replace(/<!DOCTYPE\b[^>]*>/gi, '\n');
   }
 
-  if (formats.length === 0) {
-    const rawHttp = parseRawHttpExchanges(raw);
+  const nuclei = parseNucleiJsonl(remainder);
+  if (nuclei) {
+    formats.push('nuclei_jsonl');
+    textParts.push(nuclei.text);
+    exchanges.push(...nuclei.exchanges);
+    summaryParts.push(`Nuclei JSONL (${plural(nuclei.count, 'match', 'matches')})`);
+    remainder = nuclei.plainRemainder;
+  }
+
+  const trimmedRemainder = remainder.trim();
+  if (trimmedRemainder) {
+    const rawHttp = parseRawHttpExchanges(trimmedRemainder);
     if (rawHttp.length > 0) {
       formats.push('raw_http');
       exchanges.push(...rawHttp);
       summaryParts.push(`Raw HTTP trace (${plural(rawHttp.length, 'request')})`);
-    } else {
-      formats.push('plain_text');
     }
+    if (formats.length > 0) {
+      // Preserve plain text / diff / raw HTTP combined with XML or JSONL artifacts.
+      textParts.push(trimmedRemainder);
+    }
+  }
+
+  if (formats.length === 0) {
+    return {
+      formats: ['plain_text'],
+      normalizedText: raw,
+      exchanges,
+      summary: '',
+    };
+  }
+
+  if (formats.length === 1 && formats[0] === 'raw_http') {
     return {
       formats,
       normalizedText: raw,

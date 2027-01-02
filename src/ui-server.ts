@@ -18,6 +18,7 @@ import type {
   AnalysisResult,
   ClaimResolution,
   EngagementScope,
+  FirmPolicy,
   LlmProvider,
   Mode,
   Profile,
@@ -259,6 +260,7 @@ export async function handleUiRequest(req: IncomingMessage, res: ServerResponse)
         diff?: string;
         groundTruth?: string;
         scope?: EngagementScope;
+        policy?: FirmPolicy;
         dismissedStageA?: string[];
       }>(req);
       const config = loadConfig();
@@ -270,6 +272,7 @@ export async function handleUiRequest(req: IncomingMessage, res: ServerResponse)
         diff: resolved.diff,
         groundTruth: resolved.groundTruth,
         scope: body.scope,
+        policy: body.policy ?? config.policy,
         config,
         dismissedStageA: body.dismissedStageA ?? [],
       });
@@ -338,6 +341,7 @@ export async function handleUiRequest(req: IncomingMessage, res: ServerResponse)
         diff?: string;
         groundTruth?: string;
         scope?: EngagementScope;
+        policy?: FirmPolicy;
       }>(req);
       const { patchedText, replacements, replacementRanges } = applyResolutionsWithMap(
         body.text ?? '',
@@ -359,6 +363,7 @@ export async function handleUiRequest(req: IncomingMessage, res: ServerResponse)
           diff: resolved.diff,
           groundTruth: resolved.groundTruth,
           scope: body.scope,
+          policy: body.policy ?? config.policy,
           manualText: body.manualText,
         },
       );
