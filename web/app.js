@@ -185,6 +185,34 @@ const scopeDomains = document.getElementById('scopeDomains');
 const scopeCidrs = document.getElementById('scopeCidrs');
 const scopeForbidden = document.getElementById('scopeForbidden');
 const scopeStatus = document.getElementById('scopeStatus');
+const policySelect = document.getElementById('policySelect');
+const policyFile = document.getElementById('policyFile');
+const loadPolicyFileBtn = document.getElementById('loadPolicyFileBtn');
+const policyFileName = document.getElementById('policyFileName');
+const scopeBox = document.getElementById('scopeBox');
+
+const PENTEST_CONSULTANCY_POLICY = {
+  name: 'Pentest Consultancy Standard',
+  version: '1.0.0',
+  profile: 'finding',
+  mode: 'default',
+  requiredSections: ['Summary', 'Proof of Concept', 'Impact', 'Remediation'],
+  requiredMetadata: ['severity', 'cvss', 'cwe', 'affected'],
+  bannedTerms: [
+    {
+      term: 'hacker',
+      replacement: 'threat actor',
+      reason: 'Use neutral professional terminology in client deliverables.',
+    },
+    {
+      term: '100% secure',
+      replacement: 'reduces risk',
+      reason: 'Avoid absolute security guarantees.',
+    },
+  ],
+  allowUnverifiedWaivers: false,
+};
+let customPolicy = null;
 const manualEditNotice = document.getElementById('manualEditNotice');
 const resetFinalBtn = document.getElementById('resetFinalBtn');
 const analyzeBtn = document.getElementById('analyzeBtn');
@@ -331,18 +359,34 @@ function getScopePayload() {
   return { allowedDomains, allowedCidrs, forbiddenClients };
 }
 
+function getPolicyPayload() {
+  if (!policySelect) return undefined;
+  const val = policySelect.value;
+  if (val === 'pentest-consultancy') return PENTEST_CONSULTANCY_POLICY;
+  if (val === 'custom' && customPolicy) return customPolicy;
+  return undefined;
+}
+
 function updateScopeStatus() {
   if (!scopeStatus) return;
   const scope = getScopePayload();
-  if (!scope) { scopeStatus.textContent = ''; return; }
-  const count = scope.allowedDomains.length + scope.allowedCidrs.length + scope.forbiddenClients.length;
-  scopeStatus.textContent = count + ' rule' + (count === 1 ? '' : 's');
+  const policy = getPolicyPayload();
+  const parts = [];
+  if (scope) {
+    const count = scope.allowedDomains.length + scope.allowedCidrs.length + scope.forbiddenClients.length;
+    parts.push(count + ' scope rule' + (count === 1 ? '' : 's'));
+  }
+  if (policy) {
+    parts.push('policy: ' + (policy.name || 'custom'));
+  }
+  scopeStatus.textContent = parts.join(' | ');
 }
 
 function currentScanKey() {
   const gt = groundTruthInput ? groundTruthInput.value : '';
   const sc = getScopePayload();
-  return profileSelect.value + '\0' + modeSelect.value + '\0' + draftInput.value + '\0' + gt + '\0' + JSON.stringify(sc || null);
+  const pol = getPolicyPayload();
+  return profileSelect.value + '\0' + modeSelect.value + '\0' + draftInput.value + '\0' + gt + '\0' + JSON.stringify(sc || null) + '\0' + JSON.stringify(pol || null);
 }
 
 function setBackgroundInert(isOpen) {
@@ -961,23 +1005,36 @@ if (loadGroundTruthFileBtn && groundTruthFile) {
     groundTruthFile.click();
   });
   groundTruthFile.addEventListener('change', async () => {
-    const file = groundTruthFile.files && groundTruthFile.files[0];
-    if (!file) return;
-    if (file.size > MAX_GROUND_TRUTH_FILE_BYTES) {
-      showError('Evidence file exceeds 4.5 MB limit. Paste or export only the relevant requests/items.');
+    const files = groundTruthFile.files ? Array.from(groundTruthFile.files) : [];
+    if (files.length === 0) return;
+    const totalBytes = files.reduce((sum, f) => sum + f.size, 0);
+    if (totalBytes > MAX_GROUND_TRUTH_FILE_BYTES) {
+      showError('Selected evidence file(s) exceed 4.5 MB combined limit. Export only the relevant requests/items.');
       groundTruthFile.value = '';
       return;
     }
     try {
-      const content = await file.text();
-      if (groundTruthInput) groundTruthInput.value = content;
+      const contents = [];
+      for (const file of files) {
+        const text = await file.text();
+        if (text.trim()) contents.push(text);
+      }
+      if (groundTruthInput) groundTruthInput.value = contents.join('\n\n');
       if (groundTruthBox) groundTruthBox.open = true;
-      if (groundTruthFileName) groundTruthFileName.textContent = file.name;
+      if (groundTruthFileName) {
+        if (files.length === 1) {
+          groundTruthFileName.textContent = files[0].name;
+        } else {
+          const shown = files.slice(0, 3).map((f) => f.name).join(', ');
+          const extra = files.length > 3 ? ', +' + (files.length - 3) + ' more' : '';
+          groundTruthFileName.textContent = files.length + ' files (' + shown + extra + ')';
+        }
+      }
       showError('');
       updateGroundTruthStatus();
       updateStaleNotice();
     } catch {
-      showError('Could not read the selected evidence file.');
+      showError('Could not read the selected evidence file(s).');
     } finally {
       groundTruthFile.value = '';
     }
@@ -990,6 +1047,56 @@ for (const el of [scopeDomains, scopeCidrs, scopeForbidden]) {
       updateStaleNotice();
     });
   }
+}
+if (policySelect) {
+  policySelect.addEventListener('change', () => {
+    if (policySelect.value !== 'custom' && policyFileName) {
+      policyFileName.textContent = '';
+    }
+    updateScopeStatus();
+    updateStaleNotice();
+  });
+}
+if (loadPolicyFileBtn && policyFile) {
+  loadPolicyFileBtn.addEventListener('click', () => {
+    policyFile.click();
+  });
+  policyFile.addEventListener('change', async () => {
+    const file = policyFile.files && policyFile.files[0];
+    if (!file) return;
+    if (file.size > 512 * 1024) {
+      showError('Policy JSON file exceeds 512 KB limit.');
+      policyFile.value = '';
+      return;
+    }
+    try {
+      const parsed = JSON.parse(await file.text());
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        showError('Firm policy JSON must be a JSON object.');
+        return;
+      }
+      customPolicy = parsed;
+      if (policySelect) {
+        let customOpt = policySelect.querySelector('option[value="custom"]');
+        if (!customOpt) {
+          customOpt = document.createElement('option');
+          customOpt.value = 'custom';
+          policySelect.appendChild(customOpt);
+        }
+        customOpt.textContent = 'Custom: ' + (typeof parsed.name === 'string' && parsed.name.trim() ? parsed.name.trim() : file.name);
+        policySelect.value = 'custom';
+      }
+      if (scopeBox) scopeBox.open = true;
+      if (policyFileName) policyFileName.textContent = file.name;
+      showError('');
+      updateScopeStatus();
+      updateStaleNotice();
+    } catch {
+      showError('Could not parse the selected firm policy JSON file.');
+    } finally {
+      policyFile.value = '';
+    }
+  });
 }
 draftInput.addEventListener('scroll', syncScroll);
 finalOutput.addEventListener('input', () => {
@@ -1167,6 +1274,7 @@ async function runAnalyze(preserveInitial = false) {
       mode: modeSelect.value,
       groundTruth: groundTruthInput ? groundTruthInput.value : '',
       scope: getScopePayload(),
+      policy: getPolicyPayload(),
       dismissedStageA
     });
     currentAnalysis = data;
@@ -1324,6 +1432,38 @@ function renderResults() {
     }
     sCard.appendChild(sList);
     resultsArea.appendChild(sCard);
+  }
+
+  const policyViolations = currentAnalysis.policyViolations || [];
+  if (policyViolations.length > 0) {
+    const pCard = document.createElement('div');
+    pCard.className = 'card danger';
+
+    const pHeader = document.createElement('div');
+    pHeader.className = 'panel-header';
+    const pTitle = document.createElement('strong');
+    const policyLabel = (getPolicyPayload() && getPolicyPayload().name) ? getPolicyPayload().name : 'Firm Policy';
+    pTitle.textContent = policyLabel + ': ' + policyViolations.length + ' violation' + (policyViolations.length === 1 ? '' : 's') + ' (blocks export)';
+    pHeader.appendChild(pTitle);
+    pCard.appendChild(pHeader);
+
+    const pList = document.createElement('ul');
+    pList.className = 'flag-list';
+    for (const pv of policyViolations) {
+      const li = document.createElement('li');
+      li.className = 'flag-row';
+      if (typeof pv.offset === 'number' && pv.match) {
+        li.addEventListener('mouseenter', () => setActiveHighlight(pv.match, false, '', pv.offset, pv.match.length));
+        li.addEventListener('click', () => setActiveHighlight(pv.match, true, '', pv.offset, pv.match.length));
+      }
+      const span = document.createElement('span');
+      const lineTag = typeof pv.line === 'number' ? ' L' + pv.line : '';
+      span.textContent = '[' + pv.ruleId + lineTag + '] ' + pv.message;
+      li.appendChild(span);
+      pList.appendChild(li);
+    }
+    pCard.appendChild(pList);
+    resultsArea.appendChild(pCard);
   }
 
   // AI Tells & Bloat Card (per-item Fix/Cut + Dismiss + Fix All)
@@ -1862,6 +2002,7 @@ async function evaluateGate(scrollToActive = false) {
       dismissedStageA,
       groundTruth: groundTruthInput ? groundTruthInput.value : '',
       scope: getScopePayload(),
+      policy: getPolicyPayload(),
       ...(hasManualFinalEdit ? { manualText: finalOutput.value } : {})
     });
     if (seq !== gateSeq) return; // Discard stale out-of-order response
@@ -1888,9 +2029,14 @@ async function evaluateGate(scrollToActive = false) {
       gateBadge.textContent = 'Ship Gate: FAIL';
     }
     const scopeNote = (report.scopeFindingsRemaining || 0) > 0 ? ' | Leaks/Secrets: ' + report.scopeFindingsRemaining : '';
+    const policyNote = (report.policyViolationsRemaining || 0) > 0 ? ' | Policy: ' + report.policyViolationsRemaining : '';
+    const activePol = getPolicyPayload();
+    const waiverBlockedNote = (activePol && activePol.allowUnverifiedWaivers === false && (report.unverifiedWaivers || 0) > 0)
+      ? ' | Unverified waivers blocked by policy'
+      : '';
     const waiverNote = (report.unverifiedWaivers || 0) > 0 ? ' | Unverified waivers: ' + report.unverifiedWaivers : '';
     const clarityNote = (report.clarityRemaining || 0) > 0 ? ' | Clarity: ' + report.clarityRemaining : '';
-    gateDetail.textContent = 'Tells: ' + report.tellsRemaining + ' | Bloat: ' + report.bloatRemaining + ' | Unsupported: ' + report.counts.unsupported + scopeNote + waiverNote + clarityNote + ' | Specifics: ' + (report.groundedSpecifics.passed ? 'PASS' : report.groundedSpecifics.detail);
+    gateDetail.textContent = 'Tells: ' + report.tellsRemaining + ' | Bloat: ' + report.bloatRemaining + ' | Unsupported: ' + report.counts.unsupported + scopeNote + policyNote + waiverBlockedNote + waiverNote + clarityNote + ' | Specifics: ' + (report.groundedSpecifics.passed ? 'PASS' : report.groundedSpecifics.detail);
     if (claimProgress) {
       const totalClaims = currentAnalysis.claims.length;
       const resolvedCount = Math.max(0, totalClaims - report.counts.unsupported);

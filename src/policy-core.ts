@@ -25,10 +25,14 @@ function hasSection(text: string, sectionName: string): boolean {
     const trimmed = rawLine.trim();
     if (!trimmed) continue;
 
-    // 1. Markdown heading (# Summary, ### Proof of concept)
+    // 1. Markdown heading (# Summary, ### 2.1 Proof of concept)
     const mdHeading = trimmed.match(/^#{1,6}\s+(.+?)\s*#*\s*$/);
     if (mdHeading) {
-      const norm = mdHeading[1].toLowerCase().replace(/[:*`]/g, '').trim();
+      const norm = mdHeading[1]
+        .toLowerCase()
+        .replace(/[:*`]/g, '')
+        .replace(/^\d+(?:\.\d+)*\.?\s+/, '')
+        .trim();
       if (candidates.some((c) => norm === c || norm.startsWith(`${c} `))) return true;
     }
 
@@ -40,9 +44,13 @@ function hasSection(text: string, sectionName: string): boolean {
       if (candidates.includes(norm)) return true;
     }
 
-    // 3. Standalone section heading line (Impact, Remediation)
-    if (trimmed.length <= 40) {
-      const norm = stripped.toLowerCase().replace(/[:/]/g, '').trim();
+    // 3. Standalone section heading line (Impact, 3. Remediation, 2.1 Proof of Concept)
+    if (trimmed.length <= 48) {
+      const norm = stripped
+        .toLowerCase()
+        .replace(/[:/]/g, '')
+        .replace(/^\d+(?:\.\d+)*\.?\s+/, '')
+        .trim();
       if (candidates.includes(norm)) return true;
     }
   }
