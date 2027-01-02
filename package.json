@@ -1,7 +1,7 @@
 {
   "name": "answerable",
   "version": "0.3.0",
-  "description": "Writing coach that won't let you ship text you can't defend.",
+  "description": "Zero-dependency QA gate for pentest reports, security advisories, and engineering docs. Catches AI tells, evidence mismatches, NDA leaks, and injects Word review comments.",
   "license": "MIT",
   "author": "beitoshi",
   "homepage": "https://beitoshi.github.io/answerable/",
@@ -13,15 +13,21 @@
     "url": "https://github.com/beitoshi/answerable/issues"
   },
   "keywords": [
-    "ai-writing",
-    "writing-coach",
     "pentest",
-    "code-review",
-    "cli",
+    "pentesting",
+    "appsec",
+    "security",
+    "docx",
+    "sarif",
+    "burp",
+    "nuclei",
+    "ed25519",
+    "ai-writing",
     "linter",
     "vale",
     "fact-check",
-    "human-in-the-loop"
+    "cli",
+    "zero-dependency"
   ],
   "type": "module",
   "main": "./dist/engine.js",

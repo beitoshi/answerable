@@ -1,0 +1,15 @@
+<?xml version="1.0"?>
+<items burpVersion="2026.1" exportTime="2026-12-20 10:15:00 UTC">
+  <item>
+    <time>Sun Dec 20 10:15:00 UTC 2026</time>
+    <url>https://api.acme.local/api/v2/invoices/42</url>
+    <host ip="10.10.4.20">api.acme.local</host>
+    <port>443</port>
+    <protocol>https</protocol>
+    <method>GET</method>
+    <path>/api/v2/invoices/42</path>
+    <status>200</status>
+    <request base64="true">R0VUIC9hcGkvdjIvaW52b2ljZXMvNDIgSFRUUC8xLjENCkhvc3Q6IGFwaS5hY21lLmxvY2FsDQpBdXRob3JpemF0aW9uOiBCZWFyZXIgZGVtby1zZXNzaW9uLXBsYWNlaG9sZGVyDQpBY2NlcHQ6IGFwcGxpY2F0aW9uL2pzb24NCg0K</request>
+    <response base64="true">SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LVR5cGU6IGFwcGxpY2F0aW9uL2pzb24NCkNvbnRlbnQtTGVuZ3RoOiA1NQ0KDQp7Imludm9pY2VJZCI6NDIsInRlbmFudCI6ImFjbWUtYmV0YSIsInRvdGFsIjo0ODIwfQ==</response>
+  </item>
+</items>
