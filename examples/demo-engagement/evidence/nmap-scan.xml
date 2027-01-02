@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<nmaprun scanner="nmap" args="nmap -sV -p 443 10.10.4.20" startstr="2026-12-20 10:00:00 UTC">
+  <host>
+    <status state="up" reason="syn-ack"/>
+    <address addr="10.10.4.20" addrtype="ipv4"/>
+    <hostnames>
+      <hostname name="api.acme.local" type="PTR"/>
+    </hostnames>
+    <ports>
+      <port protocol="tcp" portid="443">
+        <state state="open" reason="syn-ack"/>
+        <service name="https" product="nginx" version="1.27.3"/>
+      </port>
+    </ports>
+  </host>
+</nmaprun>

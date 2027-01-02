@@ -1,0 +1,5 @@
+{
+  "allowedDomains": ["*.acme.local", "acme.local"],
+  "allowedCidrs": ["10.10.0.0/16"],
+  "forbiddenClients": ["Globex", "globex.internal", "10.99.0.0/16"]
+}

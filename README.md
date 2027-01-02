@@ -24,7 +24,7 @@ Answerable sits between an AI-assisted draft and the moment you paste, publish, 
   <img alt="Answerable Paste-to-Report Workbench scanning an AI-drafted pentest finding" src="assets/workbench-light.png" width="100%">
 </picture>
 
-The Paste-to-Report Workbench highlights flagged claims inline alongside Stage A tone/bloat cleanup (`Fix All`, per-item `Use` / `Cut`, `Dismiss`, and `Undo`), an advisory **Clarity & Conciseness** bar, a memory-only **Engagement Scope & Leak Guard** drawer (with 1-click secret redaction), and a **Ground Truth** drawer with an offline file loader for Burp Suite XML, Nuclei JSONL, Nmap XML, Nessus `.nessus`, and unified diffs. Keyboard shortcuts (`?`, `J`/`K`, `E`/`V`/`X`, `Cmd/Ctrl+Enter`, `Cmd/Ctrl+Shift+C`) and responsive `<1024px` tabs make it fast for daily pentest reporting.
+The Paste-to-Report Workbench highlights flagged claims inline alongside Stage A tone/bloat cleanup (`Fix All`, per-item `Use` / `Cut`, `Dismiss`, and `Undo`), an advisory **Clarity & Conciseness** bar, a memory-only **Scope, Leak Guard & Firm Policy** drawer (with 1-click secret redaction, preset/custom policy JSON), and a **Ground Truth** drawer with a multi-file offline loader for Burp Suite XML, Nuclei JSONL, Nmap XML, Nessus `.nessus`, and unified diffs. Keyboard shortcuts (`?`, `J`/`K`, `E`/`V`/`X`, `Cmd/Ctrl+Enter`, `Cmd/Ctrl+Shift+C`) and responsive `<1024px` tabs make it fast for daily pentest reporting.
 
 <details>
   <summary><strong>See Review Changes modal (two-tier Myers word diff)</strong></summary>
@@ -109,6 +109,20 @@ Requires **Node.js >= 22.6.0** (or Docker for the Team QA Server).
 
 Open [beitoshi.github.io/answerable](https://beitoshi.github.io/answerable/), load a sample (or attach a Burp/Nuclei/Nmap/Nessus file), and scan directly in the browser.
 
+### 30-Second Pentest Demo (No Prep Required)
+
+Try Answerable immediately on the synthetic engagement bundle in [examples/demo-engagement/](examples/demo-engagement/) (`.docx` report with metadata table, monospace PoC block, and footer leak + Burp XML + Nmap XML + `scope.json`):
+
+```bash
+npx answerable docx examples/demo-engagement/draft-report.docx \
+  --annotate /tmp/draft-report-qa.docx \
+  --ground-truth examples/demo-engagement/evidence \
+  --scope examples/demo-engagement/scope.json \
+  --policy rules/policies/pentest-consultancy.json
+```
+
+(From a local clone, replace `npx answerable` with `node bin/answerable.js`.) Open `/tmp/draft-report-qa.docx` in Microsoft Word or LibreOffice to inspect native Review Comments attached directly to the affected paragraphs and table cells. See [examples/demo-engagement/README.md](examples/demo-engagement/README.md) for the full walkthrough including Ed25519 signing.
+
 ### Local Workbench & Clipboard
 
 ```bash
@@ -116,7 +130,7 @@ Open [beitoshi.github.io/answerable](https://beitoshi.github.io/answerable/), lo
 npx answerable ui
 
 # Clipboard round-trip (macOS, Linux, Windows); leaves clipboard untouched on FAIL
-npx answerable paste --profile finding --ground-truth burp-export.xml --scope scope.json
+npx answerable paste --profile finding --ground-truth burp-export.xml --ground-truth nmap-scan.xml --scope scope.json
 ```
 
 ### Markdown, Word `.docx`, & Platform Export Audits
@@ -125,10 +139,10 @@ npx answerable paste --profile finding --ground-truth burp-export.xml --scope sc
 # Audit a PR description against git diff in CI
 npx answerable check draft.md --profile pr --diff origin/main..HEAD --ci --json
 
-# Scan a full Word report (including headers/footers) and inject native Word Review Comments
+# Scan a full Word report (tables, monospace PoCs, headers/footers) and inject native Word Review Comments
 npx answerable docx report.docx \
   --annotate report-qa.docx \
-  --ground-truth burp-export.xml \
+  --ground-truth ./evidence/ \
   --scope scope.json \
   --policy rules/policies/pentest-consultancy.json \
   --ci
@@ -190,10 +204,13 @@ Copy or symlink `skills/answerable` into `~/.gemini/antigravity/skills/answerabl
 | [docs/pentest-qa-guide.md](docs/pentest-qa-guide.md) | Scope/NDA/Secret Gate, Burp/Nuclei/Nmap/Nessus parsers, auth-mismatch checks, CVSS/CWE/OWASP verifier, `.docx` QA, platform audits, and signed receipts |
 | [docs/firm-policies.md](docs/firm-policies.md) | `FirmPolicy` JSON schema, section aliases, banned terms, `allowUnverifiedWaivers`, and custom Vale YAML rulepacks |
 | [docs/team-server.md](docs/team-server.md) | Self-hosted `answerable server` & Docker Compose setup, RBAC matrix, approval queue workflow, and REST API reference |
+| [examples/demo-engagement/README.md](examples/demo-engagement/README.md) | 30-second runnable `.docx` + Burp XML + Nmap XML + scope + policy demo kit |
 | [examples/pr-walkthrough.md](examples/pr-walkthrough.md) | Auditing an AI-drafted PR description against `git diff` |
 | [examples/finding-walkthrough.md](examples/finding-walkthrough.md) | Cutting pentest textbook bloat and copying clean prose into Word |
 | [CHANGELOG.md](CHANGELOG.md) | Full release history through `v0.3.0` |
 | [SPEC.md](SPEC.md) | Product spec, validation rubric, and design decisions |
+| [SECURITY.md](SECURITY.md) | Private vulnerability reporting, security model, and disclosure policy |
+| [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) | Contributor Covenant v2.1 community standards |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Branch/PR workflow, dogfooding, and privacy rules |
 
 ---
@@ -212,4 +229,4 @@ Copy or symlink `skills/answerable` into `~/.gemini/antigravity/skills/answerabl
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE) - 100% open source, zero runtime dependencies, zero mandatory cloud egress.

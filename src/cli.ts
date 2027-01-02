@@ -47,7 +47,7 @@ function readPackageVersion(): string {
   }
 }
 
-const HELP_TEXT = `Answerable | Writing coach that won't let you ship text you can't defend.
+const HELP_TEXT = `Answerable | Zero-dependency QA gate that won't let you ship text you can't defend.
 
 Usage:
   answerable check <file|-> [--profile pr|adr|doc|finding|memo|email|commit] [--diff <ref>] [--diff-file <path>] [--ground-truth <file|dir>...] [--scope <file.json>] [--policy <file.json>] [--quick|--strict] [--ci] [--sign-key <file.key>] [--attestation-out <file.json>] [--signer <name>] [--json]
